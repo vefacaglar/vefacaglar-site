@@ -24,6 +24,11 @@ const SEARCH_INDEX_CONCURRENCY_KEY = "search.index";
 const EmptyPayloadSchema = Type.Object({}, { additionalProperties: false });
 
 export const JOB_TYPES = {
+  "catalog.games.scores.refresh": defineJobType({
+    description: "Refresh IGDB critic scores and rating counts for existing games in checkpointed batches, then synchronize their search documents. Runs daily.",
+    payloadSchema: EmptyPayloadSchema,
+    concurrencyKey: () => SEARCH_INDEX_CONCURRENCY_KEY,
+  }),
   "catalog.games.completion_times.refresh": defineJobType({
     description: "Refresh official IGDB completion times and independent Backloggd, IFDB and VNDB reports with verified game identities, per-source caches and robust finish-time estimates. Runs daily.",
     payloadSchema: EmptyPayloadSchema,

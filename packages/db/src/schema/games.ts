@@ -32,6 +32,8 @@ export const games = pgTable('games', {
   criticScoreCount: integer('critic_score_count'),
   // IGDB's total_rating_count (user + critic ratings), refreshed on every import.
   igdbRatingCount: integer('igdb_rating_count'),
+  // Non-null while changed IGDB scores still need strict search publication.
+  igdbScoresIndexToken: uuid('igdb_scores_index_token'),
   // 0-1 blend of popularity signals, computed by the popularity refresh; null when the game has none.
   popularityScore: doublePrecision('popularity_score'),
   popularityUpdatedAt: timestamp('popularity_updated_at', { withTimezone: true, mode: 'date' }),

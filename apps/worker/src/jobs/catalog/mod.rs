@@ -25,10 +25,17 @@ const MAX_LINE_BYTES: usize = 4096;
 
 pub mod game_completion_times;
 pub mod game_import;
+pub mod game_scores;
 pub mod movie_popularity;
 pub mod movie_titles;
 pub mod movies;
 pub mod tv_series;
+
+struct CliCheckpoint {
+    value: Value,
+    processed: u64,
+    complete: bool,
+}
 
 struct CliSpec {
     prefix: &'static str,
@@ -41,6 +48,7 @@ struct CliSpec {
     /// Legacy movie title batches may request a continuation. New jobs keep
     /// ordinary batches inside the same job ID.
     continues: bool,
+    checkpoint: Option<fn(&str) -> Result<Option<CliCheckpoint>>>,
 }
 const POPULARITY: CliSpec = CliSpec {
     prefix: PREFIX,
@@ -50,6 +58,7 @@ const POPULARITY: CliSpec = CliSpec {
     deadline: None,
     deadline_yields: false,
     continues: false,
+    checkpoint: None,
 };
 const GAME_COMPLETION_TIMES: CliSpec = CliSpec {
     prefix: "[catalog:completion-times] ",
@@ -59,6 +68,17 @@ const GAME_COMPLETION_TIMES: CliSpec = CliSpec {
     deadline: Some(Duration::from_secs(600)),
     deadline_yields: false,
     continues: false,
+    checkpoint: None,
+};
+const GAME_SCORES: CliSpec = CliSpec {
+    prefix: game_scores::PREFIX,
+    label: "IGDB game scores",
+    phase: "refreshing existing game scores",
+    interrupted: "Game score refresh stopped; the same job resumes after its last synchronized batch",
+    deadline: None,
+    deadline_yields: false,
+    continues: false,
+    checkpoint: Some(game_scores::parse_checkpoint),
 };
 const GAME_IMPORT: CliSpec = CliSpec {
     prefix: "[catalog:import] ",
@@ -68,6 +88,7 @@ const GAME_IMPORT: CliSpec = CliSpec {
     deadline: Some(Duration::from_secs(335 * 60)),
     deadline_yields: false,
     continues: false,
+    checkpoint: None,
 };
 const MOVIES: CliSpec = CliSpec {
     prefix: "[catalog:movies] ",
@@ -77,6 +98,7 @@ const MOVIES: CliSpec = CliSpec {
     deadline: Some(Duration::from_secs(50 * 60)),
     deadline_yields: true,
     continues: false,
+    checkpoint: None,
 };
 const MOVIE_POPULARITY: CliSpec = CliSpec {
     prefix: "[catalog:movie-interest] ",
@@ -86,6 +108,7 @@ const MOVIE_POPULARITY: CliSpec = CliSpec {
     deadline: Some(Duration::from_secs(480)),
     deadline_yields: false,
     continues: false,
+    checkpoint: None,
 };
 const TV_CAST: CliSpec = CliSpec {
     prefix: "[catalog:tv-cast] ",
@@ -95,6 +118,7 @@ const TV_CAST: CliSpec = CliSpec {
     deadline: None,
     deadline_yields: false,
     continues: false,
+    checkpoint: None,
 };
 const TV_CATALOG: CliSpec = CliSpec {
     prefix: "[catalog:tv-series] ",
@@ -104,6 +128,7 @@ const TV_CATALOG: CliSpec = CliSpec {
     deadline: None,
     deadline_yields: false,
     continues: false,
+    checkpoint: None,
 };
 const TV_POPULARITY: CliSpec = CliSpec {
     prefix: "[catalog:tv-interest] ",
@@ -113,6 +138,7 @@ const TV_POPULARITY: CliSpec = CliSpec {
     deadline: None,
     deadline_yields: false,
     continues: false,
+    checkpoint: None,
 };
 const TV_SEARCH: CliSpec = CliSpec {
     prefix: "[search:tv-series] ",
@@ -122,6 +148,7 @@ const TV_SEARCH: CliSpec = CliSpec {
     deadline: None,
     deadline_yields: false,
     continues: false,
+    checkpoint: None,
 };
 const MOVIE_TITLES: CliSpec = CliSpec {
     prefix: "[catalog:movie-titles] ",
@@ -131,6 +158,7 @@ const MOVIE_TITLES: CliSpec = CliSpec {
     deadline: Some(Duration::from_secs(210)),
     deadline_yields: false,
     continues: true,
+    checkpoint: None,
 };
 
 pub struct CatalogPopularityHandler;
@@ -252,15 +280,23 @@ async fn run_command_with_spec(
     let mut output_closed = false;
     let mut continuation = None;
     let mut summary_seen = false;
+    let mut checkpoint_complete = false;
     let result = loop {
         if status.is_some() && output_closed {
             break if status
                 .as_ref()
                 .is_some_and(std::process::ExitStatus::success)
             {
-                Ok(continuation.map_or(JobOutcome::Completed, |run_at| {
-                    JobOutcome::CompletedWithContinuation { run_at }
-                }))
+                if spec.checkpoint.is_some() && !checkpoint_complete {
+                    Err(anyhow::anyhow!(
+                        "{} exited without a complete checkpoint",
+                        spec.label
+                    ))
+                } else {
+                    Ok(continuation.map_or(JobOutcome::Completed, |run_at| {
+                        JobOutcome::CompletedWithContinuation { run_at }
+                    }))
+                }
             } else {
                 Err(anyhow::anyhow!(
                     "{} failed; see the job log for its sanitized summary",
@@ -275,6 +311,20 @@ async fn run_command_with_spec(
             line = lines.recv(), if !output_closed => {
                 match line {
                     Some((level, line)) => {
+                        if level == LogLevel::Info {
+                            if let Some(parse) = spec.checkpoint {
+                                match parse(&line) {
+                                    Ok(Some(checkpoint)) => {
+                                        let progress = Progress { phase: Some(spec.phase.into()), processed: Some(checkpoint.processed), ..Default::default() };
+                                        if let Err(error) = io.checkpoint(&progress, checkpoint.value).await { break Err(error); }
+                                        checkpoint_complete = checkpoint.complete;
+                                        continue;
+                                    },
+                                    Ok(None) => {},
+                                    Err(error) => break Err(error),
+                                }
+                            }
+                        }
                         if spec.continues && level == LogLevel::Info {
                             match movies::parse_continuation(&line, spec.prefix) {
                                 Ok(Some(result)) => {

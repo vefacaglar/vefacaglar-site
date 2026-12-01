@@ -1,3 +1,4 @@
+import { parseIgdbGameScores } from "../scores/igdb-game-scores";
 import { collectCompletionTimes } from "../completion-times/igdb-completion-times";
 import { injectable } from "tsyringe";
 import {
@@ -123,6 +124,17 @@ export class IgdbClient implements IIgdbClient {
 
   async listPopularity(popularityTypes: number[]): Promise<PopularityPrimitive[]> {
     return readPopularityPages(popularityTypes, (query) => this.query<unknown>(POPULARITY_URL, query));
+  }
+
+  async listGameScores(igdbIds: number[], signal?: AbortSignal) {
+    if (!igdbIds.length) return [];
+    if (igdbIds.length > PAGE_SIZE || igdbIds.some((id) => !Number.isSafeInteger(id) || id <= 0)) {
+      throw new Error("Invalid IGDB game score batch");
+    }
+    const ids = [...new Set(igdbIds)];
+    const rows = await this.query<unknown>(GAMES_URL,
+      `fields id,aggregated_rating,aggregated_rating_count,total_rating_count; where id=(${ids.join(",")}); limit ${PAGE_SIZE};`, signal);
+    return parseIgdbGameScores(rows, ids);
   }
 
   async listGameModes(igdbIds: number[], signal?: AbortSignal): Promise<{ igdbId: number; gameModeIds: number[] }[]> {

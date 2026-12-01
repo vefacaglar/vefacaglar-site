@@ -44,17 +44,29 @@ export class DrizzleCompletionSourcesRepository implements ICompletionSourcesRep
     return rows.map((row) => ({ igdbId: row.igdbId!, slug: row.slug }));
   }
   async backloggdCandidates(now: Date): Promise<CompletionIdentity[]> {
-    // Rotate the current-interest pool by the last check, with per-source cache
-    // deadlines. Negative responses advance the same cursor as positive ones.
+    // Keep a priority lane for overdue published measurements, then rotate the
+    // remaining cohort by check age. Unchecked titles cannot crowd popular
+    // measurements out of their refresh window, and the rotation keeps discovery moving.
     const rows = await this.dbProvider.client.execute(sql`
       with leaders as (
         select igdb_id, slug, popularity_score from games where igdb_id is not null
         order by popularity_score desc nulls last, id limit 512
+      ), due as (
+        select l.*, r.checked_at, r.observed_at from leaders l left join game_completion_reports r
+          on r.igdb_id=l.igdb_id and r.provider='backloggd'
+        where r.next_check_at is null or r.next_check_at <= ${now.toISOString()}::timestamptz
+      ), priority as (
+        select igdb_id from due where observed_at is not null
+        order by popularity_score desc nulls last, checked_at asc nulls first, igdb_id limit 32
+      ), rotation as (
+        select igdb_id from due where igdb_id not in (select igdb_id from priority)
+        order by checked_at asc nulls first, popularity_score desc nulls last, igdb_id
+        limit (128 - (select count(*) from priority))
       )
-      select l.igdb_id, l.slug from leaders l left join game_completion_reports r
-        on r.igdb_id=l.igdb_id and r.provider='backloggd'
-      where r.next_check_at is null or r.next_check_at <= ${now.toISOString()}::timestamptz
-      order by r.checked_at asc nulls first, l.popularity_score desc nulls last, l.igdb_id limit 32`);
+      select d.igdb_id, d.slug from due d
+      where d.igdb_id in (select igdb_id from priority union all select igdb_id from rotation)
+      order by case when d.igdb_id in (select igdb_id from priority) then 0 else 1 end,
+        d.checked_at asc nulls first, d.popularity_score desc nulls last, d.igdb_id`);
     return rows.map((row) => ({ igdbId: Number(row.igdb_id), slug: String(row.slug) }));
   }
   async due(provider: CompletionProvider, identities: CompletionIdentity[], now: Date) {

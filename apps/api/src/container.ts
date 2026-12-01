@@ -39,6 +39,8 @@ import { DrizzleGameCompletionTimesRepository } from "./modules/catalog/completi
 import { GameAudienceService } from "./modules/catalog/popularity/game-audience.service";
 import { GameWikipediaAudienceClient } from "./modules/catalog/popularity/wikipedia-audience.client";
 import { PopularityDiscoveryService } from "./modules/catalog/popularity/popularity-discovery.service";
+import { GAME_SCORES_REPOSITORY } from "./modules/catalog/scores/game-scores.types";
+import { DrizzleGameScoresRepository } from "./modules/catalog/scores/game-scores.repository";
 import { OwnerRankingService } from "./modules/catalog/popularity/owner-ranking.service";
 import { GAME_LOGS_REPOSITORY } from "./modules/games/games.tokens";
 import { DrizzleGameLogsRepository } from "./modules/games/game-logs.repository";
@@ -152,6 +154,7 @@ container.register(CompletionSourcesClient, { useClass: CompletionSourcesClient 
 container.register(GAME_COMPLETION_SOURCES, { useClass: CompletionSourcesService });
 container.registerSingleton(GAME_COMPLETION_TIMES_REPOSITORY, DrizzleGameCompletionTimesRepository);
 container.registerSingleton(OwnerRankingService);
+container.registerSingleton(GAME_SCORES_REPOSITORY, DrizzleGameScoresRepository);
 container.registerSingleton(GameWikipediaAudienceClient);
 container.register(GameAudienceService, { useClass: GameAudienceService });
 container.register(PopularityDiscoveryService, { useClass: PopularityDiscoveryService });

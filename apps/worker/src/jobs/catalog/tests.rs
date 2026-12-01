@@ -12,6 +12,7 @@ struct FakeIo {
     stop: AtomicBool,
     logs: Mutex<Vec<String>>,
     progress: Mutex<Vec<Progress>>,
+    checkpoints: Mutex<Vec<Value>>,
 }
 
 #[async_trait]
@@ -29,8 +30,10 @@ impl JobIo for FakeIo {
         self.progress.lock().unwrap().push(progress.clone());
         Ok(())
     }
-    async fn checkpoint(&self, _progress: &Progress, _checkpoint: Value) -> Result<()> {
-        panic!("full popularity refresh does not checkpoint")
+    async fn checkpoint(&self, progress: &Progress, checkpoint: Value) -> Result<()> {
+        self.progress.lock().unwrap().push(progress.clone());
+        self.checkpoints.lock().unwrap().push(checkpoint);
+        Ok(())
     }
 }
 
@@ -277,4 +280,35 @@ async fn cancellation_stops_a_tv_child_without_waiting_for_its_lifetime() {
             .await
             .unwrap();
     assert_eq!(result.unwrap(), JobOutcome::Interrupted);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn game_scores_persist_batch_checkpoints_and_require_complete_output() {
+    let checkpoint = json!({"version": 1, "afterId": 500, "upperId": 1000,
+        "processed": 50, "matched": 49, "indexed": 1, "complete": false});
+    let io = FakeIo::default();
+    let incomplete = format!("printf '%s\\n' '[catalog:game-scores] checkpoint {checkpoint}'");
+    assert!(
+        run_command_with_spec(&io, shell(&incomplete), &[], &GAME_SCORES)
+            .await
+            .is_err()
+    );
+    assert_eq!(io.checkpoints.lock().unwrap().len(), 1);
+    let mut complete = checkpoint.clone();
+    complete["complete"] = json!(true);
+    let script = format!(
+        "printf '%s\\n' '[catalog:game-scores] checkpoint {checkpoint}' '[catalog:game-scores] checkpoint {complete}'"
+    );
+    let io = FakeIo::default();
+    assert_eq!(
+        run_command_with_spec(&io, shell(&script), &[], &GAME_SCORES)
+            .await
+            .unwrap(),
+        JobOutcome::Completed
+    );
+    assert_eq!(
+        io.checkpoints.lock().unwrap().last().unwrap()["complete"],
+        true
+    );
 }

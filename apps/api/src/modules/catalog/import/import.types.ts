@@ -41,6 +41,8 @@ export type PopularityPrimitive = {
 export type GameRankingMetadata = GameFormatEvidence & { igdbId: number; wikipediaArticle: string | null; primarySeriesId: number | null };
 
 export interface IIgdbClient {
+  /** At most 500 existing game ids; missing rows keep previous scores. */
+  listGameScores(igdbIds: number[], signal?: AbortSignal): Promise<import("../scores/game-scores.types").IgdbGameScores[]>;
   findGame(query: string): Promise<ImportedGame | null>;
   /** Walks the whole IGDB catalog in id order, one page per call. */
   listGames(afterId: number, options?: { minRatings?: number }): Promise<ImportedGamePage>;
