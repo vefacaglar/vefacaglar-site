@@ -30,6 +30,7 @@ export const movies = pgTable('movies', {
   releasePrecision: integer('release_precision'),
   runtimeMinutes: doublePrecision('runtime_minutes'),
   isFilm: boolean('is_film').notNull().default(false),
+  creditsVersion: integer('credits_version').notNull().default(0),
   sourceRevision: bigint('source_revision', { mode: 'number' }),
   sourceModifiedAt: timestamp('source_modified_at', { withTimezone: true, mode: 'date' }),
   hydratedAt: timestamp('hydrated_at', { withTimezone: true, mode: 'date' }),

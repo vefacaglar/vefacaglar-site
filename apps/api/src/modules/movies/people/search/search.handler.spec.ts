@@ -36,11 +36,11 @@ describe("public movie people search handler", () => {
     expect(repo.hydratePublicPeople).toHaveBeenCalledWith([caineId, nolanId]);
     expect(repo.searchPublicPeople).not.toHaveBeenCalled();
   });
-  it("keeps an empty index answer without querying SQL", async () => {
+  it("finds newly enriched people in SQL when the people index has no matches", async () => {
     reader.search.mockResolvedValue({ ids: [] });
-    expect(await search({ q: "zzzz", limit: 4 })).toEqual({ items: [], order: ["people", "movies"] });
+    expect(await search({ q: "nolan", limit: 4 })).toEqual({ items: [nolan], order: ["people", "movies"] });
     expect(repo.hydratePublicPeople).not.toHaveBeenCalled();
-    expect(repo.searchPublicPeople).not.toHaveBeenCalled();
+    expect(repo.searchPublicPeople).toHaveBeenCalledWith("nolan", 4);
   });
   it("falls back to SQL when the index is unavailable", async () => {
     reader.search.mockResolvedValue(null);

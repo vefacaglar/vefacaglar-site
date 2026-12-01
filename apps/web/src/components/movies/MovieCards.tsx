@@ -10,7 +10,7 @@ export default function MovieCards({ movies, lang }: {
   lang: string;
 }) {
   const dict = getDictionary(lang);
-  const roleLabels: Record<MoviePersonRole, string> = { cast: dict.movie_role_cast, director: dict.movie_role_director, producer: dict.movie_role_producer };
+  const roleLabels: Record<MoviePersonRole, string> = { cast: dict.movie_role_cast, director: dict.movie_role_director, producer: dict.movie_role_producer, writer: "Writer", executive_producer: "Executive producer" };
   return (
     <ul className={styles.grid}>
       {movies.map((movie) => {

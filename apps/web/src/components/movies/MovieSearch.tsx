@@ -60,7 +60,7 @@ export default function MovieSearch({ initialQuery = "", placeholder }: { initia
   }, [term]);
 
   const roleLabels = useMemo(
-    () => ({ cast: dict.movie_role_cast, director: dict.movie_role_director, producer: dict.movie_role_producer }),
+    () => ({ cast: dict.movie_role_cast, director: dict.movie_role_director, producer: dict.movie_role_producer, writer: "Writer", executive_producer: "Executive producer" }),
     [dict],
   );
   const currentTerm = movieSuggestTerm(value);

@@ -4,13 +4,14 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, useTransition, type KeyboardEvent } from "react";
 import { useLocale } from "../LocaleProvider";
 import { localizeHref } from "../../lib/localizeHref";
+import { parseTvSuggestions, type TvSearchOption } from "../../lib/tvSearch";
 import { useDebounced } from "../../hooks/useDebounced";
 import { MOVIE_SEARCH_MAX_LENGTH, movieSuggestTerm, nextMovieOptionIndex } from "../../lib/movieSearch";
 import searchStyles from "../library/CatalogSearch.module.css";
 import styles from "../movies/movieSearch.module.css";
 
 const BASE_PATH = "/explore/tv-series";
-type Suggestion = { id: number; title: string; premiered: string | null };
+type Suggestion = TvSearchOption;
 
 export default function TvSeriesSearch({ initialQuery = "" }: { initialQuery?: string }) {
   const router = useRouter();
@@ -38,7 +39,7 @@ export default function TvSeriesSearch({ initialQuery = "" }: { initialQuery?: s
       .then((response) => response.ok ? response.json() : { items: [] })
       .then((data) => {
         if (controller.signal.aborted) return;
-        const items = Array.isArray(data.items) ? data.items.filter((item: Suggestion) => Number.isSafeInteger(item?.id) && item.id > 0 && typeof item.title === "string" && (item.premiered === null || typeof item.premiered === "string")) : [];
+        const items = parseTvSuggestions(data);
         setResult({ term, items });
         setActive(-1);
       })
@@ -54,7 +55,7 @@ export default function TvSeriesSearch({ initialQuery = "" }: { initialQuery?: s
   const close = () => { setExpanded(false); setActive(-1); };
   const go = (option: Suggestion) => {
     close();
-    startTransition(() => router.push(localizeHref(`${BASE_PATH}/${option.id}`, locale)));
+    startTransition(() => router.push(localizeHref(option.href, locale)));
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -80,13 +81,13 @@ export default function TvSeriesSearch({ initialQuery = "" }: { initialQuery?: s
     <svg className={searchStyles.searchIcon} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5L21 21" /></svg>
     <input className={searchStyles.searchInput} type="search" name="q" role="combobox" aria-autocomplete="list" aria-expanded={open} aria-controls={listboxId}
       aria-activedescendant={activeOption ? optionId(active) : undefined} value={value} onChange={(event) => { setValue(event.target.value); setExpanded(true); setActive(-1); }}
-      onFocus={() => setExpanded(true)} onBlur={close} onKeyDown={onKeyDown} placeholder="Search TV series" aria-label="Search TV series" maxLength={MOVIE_SEARCH_MAX_LENGTH} autoComplete="off" spellCheck={false} />
+      onFocus={() => setExpanded(true)} onBlur={close} onKeyDown={onKeyDown} placeholder="Search TV series or people" aria-label="Search TV series or people" maxLength={MOVIE_SEARCH_MAX_LENGTH} autoComplete="off" spellCheck={false} />
     {value.length > 0 && <button type="button" className={`btnGhost ${searchStyles.searchClear}`} onClick={() => { setValue(""); close(); }} aria-label="Clear search">×</button>}
-    <div id={listboxId} role="listbox" aria-label="TV series suggestions" className={styles.listbox} hidden={!open} onMouseDown={(event) => event.preventDefault()}>
-      {open && options.map((option, index) => <div key={option.id} id={optionId(index)} role="option" aria-selected={index === active} className={styles.option}
+    <div id={listboxId} role="listbox" aria-label="TV series and people suggestions" className={styles.listbox} hidden={!open} onMouseDown={(event) => event.preventDefault()}>
+      {open && options.map((option, index) => <div key={option.key} id={optionId(index)} role="option" aria-selected={index === active} className={styles.option}
         data-active={index === active ? "" : undefined} onMouseEnter={() => setActive(index)} onClick={() => go(option)}>
         <span className={styles.optionLabel}>{option.title}</span>
-        {option.premiered && <span className={styles.optionDetail}>{option.premiered.slice(0, 4)}</span>}
+        {option.detail && <span className={styles.optionDetail}>{option.detail}</span>}
       </div>)}
     </div>
   </form>;

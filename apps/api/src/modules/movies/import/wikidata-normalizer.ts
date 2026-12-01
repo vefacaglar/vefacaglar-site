@@ -89,7 +89,7 @@ export function normalizeMovie(raw: unknown, expectedQid: string): NormalizedMov
   const enwikiArticle = raw.sitelinks.enwiki === undefined ? null : wikipediaArticleTitle(raw.sitelinks.enwiki?.title);
   if (raw.sitelinks.enwiki !== undefined && (raw.sitelinks.enwiki?.site !== "enwiki" || !enwikiArticle)) throw new Error("invalid_entity_sitelink");
   const claims = raw.claims;
-  const checked = new Map(["P31", "P1476", "P345", "P577", "P2047", "P161", "P57", "P162", "P272", "P136", "P3383", "P373"].map((property) => [property, statements(claims, property, expectedQid)]));
+  const checked = new Map(["P31", "P1476", "P345", "P577", "P2047", "P161", "P57", "P162", "P58", "P1431", "P272", "P136", "P3383", "P373"].map((property) => [property, statements(claims, property, expectedQid)]));
   const all = [...checked.values()].flat();
   if (all.length > 10_000 || new Set(all.map((row) => row.id.toLowerCase())).size !== all.length) throw new Error("invalid_claims");
   for (const property of ["P31", "P272", "P136"]) {
@@ -121,7 +121,7 @@ export function normalizeMovie(raw: unknown, expectedQid: string): NormalizedMov
     return quantity?.unit === "http://www.wikidata.org/entity/Q7727" && Number.isFinite(amount) && amount > 0 && amount <= 100_000 ? [amount] : [];
   }))];
   const credits: SourceCredit[] = [];
-  for (const roleProperty of ["P161", "P57", "P162"] as const) {
+  for (const roleProperty of ["P161", "P57", "P162", "P58", "P1431"] as const) {
     for (const row of checked.get(roleProperty)!) {
       const personQid = value(row)?.id;
       if (row.mainsnak.snaktype === "value" && !isQid(personQid)) throw new Error("invalid_credit_reference");

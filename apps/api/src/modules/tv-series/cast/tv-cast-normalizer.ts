@@ -1,4 +1,4 @@
-import type { TvCastRole, TvPersonIdentity, TvCastPerson } from "./tv-cast.types";
+import type { TvCastRole, TvPersonIdentity, TvCastPerson, TvCrewRole } from "./tv-cast.types";
 const id = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) > 0 && Number(value) <= 2147483647;
 const text = (value: unknown) => typeof value === "string" && value.trim() ? value.trim() : null;
 const date = (value: unknown): string | null => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value ? value : null;
@@ -16,9 +16,7 @@ export function parseTvCast(raw: unknown): TvCastRole[] {
     const pair = `${row.person.id}:${row.character.id}`;
     if (pairs.has(pair)) throw new Error("tvmaze_cast_duplicate_role");
     pairs.add(pair);
-    const person: TvCastPerson = { externalId: row.person.id, name: text(row.person.name), sourceUrl: url(row.person.url, "people", row.person.id),
-      birthDate: date(row.person.birthday), deathDate: date(row.person.deathday), gender: text(row.person.gender), country: text(row.person.country?.name),
-      sourceUpdatedAt: Number.isSafeInteger(row.person.updated) && row.person.updated > 0 && row.person.updated <= 8640000000000 ? new Date(row.person.updated * 1000) : null };
+    const person = parseTvPerson(row.person);
     const fingerprint = JSON.stringify(person);
     if (people.has(person.externalId) && people.get(person.externalId) !== fingerprint) throw new Error("tvmaze_cast_conflicting_person");
     people.set(person.externalId, fingerprint);
@@ -58,4 +56,25 @@ export function matchCastBirthdates(shows: { seriesId: number; rows: TvCastRole[
   const reverse = new Map<string, Set<number>>();
   for (const [externalId, qids] of found) if (qids.size === 1) { const qid = [...qids][0]; reverse.set(qid, (reverse.get(qid) ?? new Set()).add(externalId)); }
   return new Map([...found].flatMap(([externalId, qids]) => qids.size === 1 && reverse.get([...qids][0])?.size === 1 ? [[externalId, { qid: [...qids][0], method: "show_cast_birthdate" as const }]] : []));
+}
+
+function parseTvPerson(row: any): TvCastPerson {
+  if (!row || !id(row.id)) throw new Error("tvmaze_person_invalid_identity");
+  return { externalId: row.id, name: text(row.name), sourceUrl: url(row.url, "people", row.id),
+    birthDate: date(row.birthday), deathDate: date(row.deathday), gender: text(row.gender), country: text(row.country?.name),
+    sourceUpdatedAt: Number.isSafeInteger(row.updated) && row.updated > 0 && row.updated <= 8640000000000 ? new Date(row.updated * 1000) : null };
+}
+export function parseTvCrew(raw: unknown): TvCrewRole[] {
+  if (!Array.isArray(raw) || raw.length > 2000) throw new Error("tvmaze_crew_incomplete_snapshot");
+  const unique = new Map<string, TvCrewRole>();
+  for (const row of raw) {
+    const role = text(row?.type);
+    if (!role || role.length > 120) throw new Error("tvmaze_crew_invalid_role");
+    const person = parseTvPerson(row.person);
+    const key = `${person.externalId}:${role}`;
+    const previous = unique.get(key);
+    if (previous && JSON.stringify(previous.person) !== JSON.stringify(person)) throw new Error("tvmaze_crew_conflicting_person");
+    unique.set(key, { person, role });
+  }
+  return [...unique.values()];
 }

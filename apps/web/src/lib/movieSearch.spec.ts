@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { moviePersonKnownFor, movieSearchOptions, movieSuggestTerm, nextMovieOptionIndex, parseMovieSuggestions } from "./movieSearch";
 
-const roleLabels = { cast: "Cast", director: "Director", producer: "Producer" };
+const roleLabels = { cast: "Cast", director: "Director", producer: "Producer", writer: "Writer", executive_producer: "Executive producer" };
 const nolan = { wikidataId: "Q25191", name: "Christopher Nolan", roles: ["director", "producer"] as ("director" | "producer")[],
   knownFor: { slug: "inception-q25188", title: "Inception", releaseYear: 2010 } };
 

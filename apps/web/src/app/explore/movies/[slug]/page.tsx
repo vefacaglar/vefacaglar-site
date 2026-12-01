@@ -69,6 +69,8 @@ export default async function Movie({ params, searchParams }: Props) {
   const sections: { title: string; items: MovieCredit[] }[] = [
     { title: dict.movie_directors, items: directors },
     { title: dict.movie_producers, items: people("producer") },
+    { title: "Writers", items: people("writer") },
+    { title: "Executive producers", items: people("executive_producer") },
     { title: dict.movie_cast, items: people("cast") },
   ];
 

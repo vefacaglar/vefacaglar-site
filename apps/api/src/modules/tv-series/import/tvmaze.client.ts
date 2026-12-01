@@ -1,6 +1,6 @@
 import { injectable } from "tsyringe";
 import { TvmazeRequestRepository } from "./tvmaze-request.repository";
-import { parseTvCast } from "../cast/tv-cast-normalizer";
+import { parseTvCast, parseTvCrew } from "../cast/tv-cast-normalizer";
 import { parseTvShow, parseTvPage, parseTvHierarchy } from "./tvmaze-normalizer";
 
 export class TvmazeError extends Error {
@@ -12,6 +12,10 @@ export class TvmazeClient {
   async cast(id: number, deadline: number) {
     if (!Number.isSafeInteger(id) || id<=0) throw new TvmazeError("tvmaze_cast_invalid_show");
     return parseTvCast(await this.json(`/shows/${id}/cast`, deadline, 8 * 1024 * 1024));
+  }
+  async crew(id: number, deadline: number) {
+    if (!Number.isSafeInteger(id) || id <= 0) throw new TvmazeError("tvmaze_crew_invalid_show");
+    return parseTvCrew(await this.json(`/shows/${id}/crew`, deadline, 8 * 1024 * 1024));
   }
   async page(page: number, deadline: number) {
     try { return parseTvPage(await this.json(`/shows?page=${page}`, deadline, 3 * 1024 * 1024), page); }

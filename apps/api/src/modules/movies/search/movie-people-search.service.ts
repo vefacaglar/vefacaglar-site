@@ -28,7 +28,7 @@ export class MoviePeopleSearchService implements IMoviePeopleSearchService {
         || !isOwnedMoviePeopleCollection(state.activeCollection)) return null;
       const selected = await this.reader.search({ collection: state.activeCollection, q, limit });
       if (!selected) return null;
-      if (!selected.ids.length) return [];
+      if (!selected.ids.length) return null;
       const people = await this.repo.hydratePublicPeople(selected.ids);
       // Fail closed: a person who lost every public credit since the snapshot
       // makes the whole answer come from SQL instead of a short list.

@@ -2,7 +2,7 @@ import { Type, type Static } from "@sinclair/typebox";
 import { MovieCardSchema } from "../../list/list.schema";
 
 export const MoviePersonRoleSchema = Type.Union([
-  Type.Literal("cast"), Type.Literal("director"), Type.Literal("producer"),
+  Type.Literal("cast"), Type.Literal("director"), Type.Literal("producer"), Type.Literal("writer"), Type.Literal("executive_producer"),
 ]);
 export const MoviePersonFilmSchema = Type.Object({
   ...MovieCardSchema.properties,

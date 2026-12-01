@@ -1,9 +1,9 @@
 import { guardTvCampaign, finishTvCampaignItem, tvCampaignCandidates, tvCampaignHasMore } from "../daily/tv-campaign";
 import { injectable } from "tsyringe";
 import { and, eq, inArray, lte, sql } from "drizzle-orm";
-import { tvCast, tvCastQueue, tvCastState, tvSeries, moviePeople, moviePersonSources, moviePersonAliases, movieCredits } from "@vefacaglar/db";
+import { tvCast, tvCrew, tvCastQueue, tvCastState, tvSeries, moviePeople, moviePersonSources, moviePersonAliases, movieCredits } from "@vefacaglar/db";
 import { DbProvider } from "../../../db.provider";
-import type { ITvCastRepository, TvCastItem, TvCastRole, TvPersonIdentity, PersonProof, TvCastPerson } from "./tv-cast.types";
+import type { ITvCastRepository, TvCastItem, TvCastRole, TvPersonIdentity, PersonProof, TvCastPerson, TvCrewRole } from "./tv-cast.types";
 @injectable()
 export class DrizzleTvCastRepository implements ITvCastRepository {
   constructor(private readonly dbProvider: DbProvider) {}
@@ -18,7 +18,7 @@ export class DrizzleTvCastRepository implements ITvCastRepository {
     await this.dbProvider.transaction(async()=>{
     await this.dbProvider.client.execute(sql`insert into ${tvCastQueue}(series_id,requested_at,due_at)
       select id,${now.toISOString()}::timestamptz,${now.toISOString()}::timestamptz from ${tvSeries} where not is_deleted and hierarchy_complete
-      and (not cast_complete or cast_updated_at<${new Date(now.getTime()-7*86400_000).toISOString()}::timestamptz) on conflict(series_id) do nothing`);
+      and (not cast_complete or not crew_complete or cast_updated_at<${new Date(now.getTime()-7*86400_000).toISOString()}::timestamptz) on conflict(series_id) do nothing`);
     await this.dbProvider.client.execute(sql`delete from ${tvCastQueue} q using ${tvSeries} t where t.id=q.series_id and t.is_deleted`);
     await guardTvCampaign(this.dbProvider.client,true);
     });
@@ -45,7 +45,7 @@ export class DrizzleTvCastRepository implements ITvCastRepository {
       where p.wikidata_id=any(${`{${qids.join(",")}}`}::text[]) and c.rank<>'deprecated' and m.is_film and m.hydrated_at is not null and m.title is not null`);
     return rows.map(row=>String(row.wikidata_id));
   }
-  async publish(item:TvCastItem,rows:TvCastRole[],proofs:Map<number,PersonProof>,identityCheckedAt:Date,at:Date) {
+  async publish(item:TvCastItem,rows:TvCastRole[],proofs:Map<number,PersonProof>,identityCheckedAt:Date,at:Date,crew:TvCrewRole[]) {
     return this.dbProvider.transaction(async()=>{
       const db=this.dbProvider.client;
       // Serialize identity merges across cast processes. Movie QID upserts remain
@@ -54,14 +54,16 @@ export class DrizzleTvCastRepository implements ITvCastRepository {
       const [show]=await db.select({id:tvSeries.id,isDeleted:tvSeries.isDeleted}).from(tvSeries).where(eq(tvSeries.id,item.seriesId)).for("update");
       if(!show||show.isDeleted)throw new Error("tv_cast_series_no_longer_public");
       const people=new Map<number,string>();let matched=0,merged=0;
-      for(const row of rows) {
+      for(const row of [...rows,...crew]) {
         if(people.has(row.person.externalId))continue;
         const resolved=await this.person(row.person,proofs.get(row.person.externalId),identityCheckedAt,at);
         people.set(row.person.externalId,resolved.id);matched+=Number(resolved.matched);merged+=Number(resolved.merged);
       }
       await db.delete(tvCast).where(eq(tvCast.seriesId,item.seriesId));
       for(let offset=0;offset<rows.length;offset+=250)await db.insert(tvCast).values(rows.slice(offset,offset+250).map(row=>({seriesId:item.seriesId,personId:people.get(row.person.externalId)!,characterId:row.characterId,characterName:row.characterName,characterSourceUrl:row.characterSourceUrl,castOrder:row.castOrder,self:row.self,voice:row.voice,sourceUrl:item.sourceUrl,fetchedAt:at})));
-      await db.update(tvSeries).set({castComplete:true,castUpdatedAt:at}).where(eq(tvSeries.id,item.seriesId));
+      await db.delete(tvCrew).where(eq(tvCrew.seriesId,item.seriesId));
+      for(let offset=0;offset<crew.length;offset+=250)await db.insert(tvCrew).values(crew.slice(offset,offset+250).map(row=>({seriesId:item.seriesId,personId:people.get(row.person.externalId)!,role:row.role,sourceUrl:item.sourceUrl,fetchedAt:at})));
+      await db.update(tvSeries).set({castComplete:true,crewComplete:true,castUpdatedAt:at}).where(eq(tvSeries.id,item.seriesId));
       await db.delete(tvCastQueue).where(and(eq(tvCastQueue.seriesId,item.seriesId),sql`${tvCastQueue.requestedAt}<=${item.requestedAt instanceof Date?item.requestedAt.toISOString():item.requestedAt}::timestamptz`));
       await finishTvCampaignItem(db,item.seriesId);
       return {people:people.size,matched,merged};
@@ -100,6 +102,9 @@ export class DrizzleTvCastRepository implements ITvCastRepository {
     await db.execute(sql`insert into ${tvCast}(series_id,person_id,character_id,character_name,character_source_url,cast_order,self,voice,source_url,fetched_at)
       select series_id,${target}::uuid,character_id,character_name,character_source_url,cast_order,self,voice,source_url,fetched_at from ${tvCast} where person_id=${former}::uuid on conflict do nothing`);
     await db.delete(tvCast).where(eq(tvCast.personId,former));
+    await db.execute(sql`insert into ${tvCrew}(series_id,person_id,role,source_url,fetched_at)
+      select series_id,${target}::uuid,role,source_url,fetched_at from ${tvCrew} where person_id=${former}::uuid on conflict do nothing`);
+    await db.delete(tvCrew).where(eq(tvCrew.personId,former));
     await db.update(moviePersonSources).set({personId:target}).where(eq(moviePersonSources.personId,former));
     await db.update(moviePersonAliases).set({personId:target}).where(eq(moviePersonAliases.personId,former));
     await db.insert(moviePersonAliases).values({aliasId:former,personId:target}).onConflictDoUpdate({target:moviePersonAliases.aliasId,set:{personId:target}});

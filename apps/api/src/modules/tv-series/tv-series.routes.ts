@@ -9,6 +9,8 @@ import { GetTvSeasonHandler } from "./season/season.handler";
 import { GetTvSeasonParamsSchema, TvSeasonDetailSchema, type GetTvSeasonParams } from "./season/season.schema";
 import { tvPreferencesRoutes } from "./preferences/preferences.routes";
 import { tvLibraryRoutes } from "./library/library.routes";
+import { SearchTvPeopleHandler } from "./people/search.handler";
+import { SearchTvPeopleQuerySchema, SearchTvPeopleResponseSchema, type SearchTvPeopleQuery } from "./people/search.schema";
 export async function tvSeriesRoutes(app: FastifyInstance) {
   await app.register(tvPreferencesRoutes);
   await app.register(tvLibraryRoutes);
@@ -22,6 +24,11 @@ async function tvSeriesPublicRoutes(app: FastifyInstance) {
   const list = container.resolve(ListTvSeriesHandler);
   const detail = container.resolve(GetTvSeriesHandler);
   const season = container.resolve(GetTvSeasonHandler);
+  const people = container.resolve(SearchTvPeopleHandler);
+  app.get<{ Querystring: SearchTvPeopleQuery }>("/people", { schema: {
+    tags: ["TV Series"], description: "Find credited TV cast and crew by name",
+    querystring: SearchTvPeopleQuerySchema, response: { 200: SearchTvPeopleResponseSchema },
+  } }, (request) => people.handle(request));
   app.get<{ Querystring: ListTvSeriesQuery }>("/", { schema: {
     tags: ["TV Series"], description: "Browse TV series and search their titles", querystring: ListTvSeriesQuerySchema,
     response: { 200: ListTvSeriesResponseSchema },

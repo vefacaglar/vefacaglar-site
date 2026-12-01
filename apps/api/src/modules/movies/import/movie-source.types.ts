@@ -1,6 +1,6 @@
 export const MOVIE_SOURCE_ID = "wikidata-films-v1";
 export const MOVIE_SEEDS = ["Q47703", "Q163872", "Q172241", "Q104123", "Q127367"];
-export type MovieRole = "P161" | "P57" | "P162";
+export type MovieRole = "P161" | "P57" | "P162" | "P58" | "P1431";
 export type StatementRank = "preferred" | "normal" | "deprecated";
 export type SourceCredit = { statementId: string; personQid: string; roleProperty: MovieRole; rank: StatementRank; qualifiers: Record<string, unknown>; characterNames: string[]; characterQids: string[] };
 export type NormalizedMovie = {

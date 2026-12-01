@@ -76,7 +76,7 @@ export class DrizzleMoviesRepository implements IMoviesRepository {
   }
   recognitionCandidates(limit: number, now: Date) {
     return this.dbProvider.client.select({ id: movies.id, wikidataId: movies.wikidataId, sourceRevision: movies.sourceRevision }).from(movies)
-      .where(and(publicMovie(), isNull(movies.wikipediaLanguageCount), due(now)))
+      .where(and(publicMovie(), or(isNull(movies.wikipediaLanguageCount), lt(movies.creditsVersion, 1)), due(now)))
       .orderBy(asc(movies.id)).limit(Math.min(50, limit));
   }
   async findLabels(qids: string[]) {
@@ -118,7 +118,7 @@ export class DrizzleMoviesRepository implements IMoviesRepository {
       // English always wins, even at an unchanged revision; a fallback label never replaces a stored title.
       const title = storedMovieTitle(existing.title, movie);
       const poster = posterInputsPatch(existing, { posterFileName: movie.posterFileName, enwikiArticle: movie.enwikiArticle, commonsCategory: movie.commonsCategory, title }, now);
-      if (disposition === "unchanged") {
+      if (disposition === "unchanged" && existing.creditsVersion >= 1) {
         const recognitionChanged = existing.wikipediaLanguageCount !== movie.wikipediaLanguageCount;
         const titleChanged = existing.title !== title;
         await db.update(movies).set({ ...poster, wikipediaLanguageCount: movie.wikipediaLanguageCount, ...(titleChanged ? { title } : {}),
@@ -149,7 +149,7 @@ export class DrizzleMoviesRepository implements IMoviesRepository {
         releaseDate: movie.releaseDate, releaseYear: movie.releaseYear, releasePrecision: movie.releasePrecision, runtimeMinutes: movie.runtimeMinutes,
         isFilm: movie.isFilm, wikipediaLanguageCount: movie.wikipediaLanguageCount,
         sourceRevision: movie.sourceRevision ?? existing.sourceRevision, sourceModifiedAt: movie.sourceModifiedAt ?? existing.sourceModifiedAt,
-        hydratedAt: now, checkedAt: now, failureCount: 0, retryAfter: null, errorCode: null, updatedAt: now }).where(eq(movies.id, existing.id));
+        creditsVersion: 1, hydratedAt: now, checkedAt: now, failureCount: 0, retryAfter: null, errorCode: null, updatedAt: now }).where(eq(movies.id, existing.id));
       await db.delete(movieCredits).where(eq(movieCredits.movieId, existing.id));
       await db.delete(movieCompanyLinks).where(eq(movieCompanyLinks.movieId, existing.id));
       await db.delete(movieGenreLinks).where(eq(movieGenreLinks.movieId, existing.id));
@@ -248,7 +248,9 @@ export class DrizzleMoviesRepository implements IMoviesRepository {
           count(distinct ${movieCredits.movieId}) as credit_count,
           count(distinct ${movieCredits.movieId}) filter (where ${movieCredits.roleProperty} = 'P161') as cast_count,
           count(distinct ${movieCredits.movieId}) filter (where ${movieCredits.roleProperty} = 'P57') as director_count,
-          count(distinct ${movieCredits.movieId}) filter (where ${movieCredits.roleProperty} = 'P162') as producer_count
+          count(distinct ${movieCredits.movieId}) filter (where ${movieCredits.roleProperty} = 'P162') as producer_count,
+          count(distinct ${movieCredits.movieId}) filter (where ${movieCredits.roleProperty} = 'P58') as writer_count,
+          count(distinct ${movieCredits.movieId}) filter (where ${movieCredits.roleProperty} = 'P1431') as executive_producer_count
         from ${moviePeople}
         join ${movieCredits} on ${movieCredits.personId} = ${moviePeople.id}
         join ${movies} on ${movies.id} = ${movieCredits.movieId}
@@ -257,7 +259,7 @@ export class DrizzleMoviesRepository implements IMoviesRepository {
         order by credit_count desc, ${moviePeople.name}, ${moviePeople.id}
         limit ${limit}
       )
-      select matched.id, matched.wikidata_id, matched.name, matched.cast_count, matched.director_count, matched.producer_count,
+      select matched.id, matched.wikidata_id, matched.name, matched.cast_count, matched.director_count, matched.producer_count, matched.writer_count, matched.executive_producer_count,
         known.slug as known_slug, known.title as known_title, known.release_year as known_year
       from matched left join lateral (
         select ${movies.slug} as slug, ${movies.title} as title, ${movies.releaseYear} as release_year
@@ -270,7 +272,7 @@ export class DrizzleMoviesRepository implements IMoviesRepository {
       ) known on true
       order by matched.credit_count desc, matched.name, matched.id
     `);
-    type Row = { id: string; wikidata_id: string; name: string; cast_count: string | number; director_count: string | number; producer_count: string | number;
+    type Row = { id: string; wikidata_id: string; name: string; cast_count: string | number; director_count: string | number; producer_count: string | number; writer_count: string | number; executive_producer_count: string | number;
       known_slug: string | null; known_title: string | null; known_year: number | null };
     return (rows as unknown as Row[]).map((row) => {
       // Every role on a public credit, in fixed order; the first is the primary role.
@@ -279,6 +281,8 @@ export class DrizzleMoviesRepository implements IMoviesRepository {
       if (Number(row.director_count) > 0) roles.push("director");
       if (Number(row.cast_count) > 0) roles.push("cast");
       if (Number(row.producer_count) > 0) roles.push("producer");
+      if (Number(row.writer_count) > 0) roles.push("writer");
+      if (Number(row.executive_producer_count) > 0) roles.push("executive_producer");
       return { id: row.id, wikidataId: row.wikidata_id, name: row.name.trim(), roles,
         knownFor: row.known_slug && row.known_title ? { slug: row.known_slug, title: row.known_title, releaseYear: row.known_year } : null };
     });
@@ -320,8 +324,8 @@ export class DrizzleMoviesRepository implements IMoviesRepository {
     const credits = movieIds.length ? await db.select({ movieId: movieCredits.movieId, roleProperty: movieCredits.roleProperty })
       .from(movieCredits).where(and(eq(movieCredits.personId, personId), inArray(movieCredits.movieId, movieIds), ne(movieCredits.rank, "deprecated")))
       .groupBy(movieCredits.movieId, movieCredits.roleProperty) : [];
-    const properties = { P161: "cast", P57: "director", P162: "producer" } as const;
-    const roleOrder: MoviePersonRole[] = ["cast", "director", "producer"];
+    const properties = { P161: "cast", P57: "director", P162: "producer", P58: "writer", P1431: "executive_producer" } as const;
+    const roleOrder: MoviePersonRole[] = ["cast", "director", "producer", "writer", "executive_producer"];
     const roles = new Map<string, Set<MoviePersonRole>>();
     for (const credit of credits) {
       const role = properties[credit.roleProperty as keyof typeof properties];
@@ -349,7 +353,7 @@ export class DrizzleMoviesRepository implements IMoviesRepository {
     return { slug: movie.slug, title: movie.title!, releaseDate: movie.releaseDate, releaseYear: movie.releaseYear, runtimeMinutes: movie.runtimeMinutes,
       ...publicMoviePoster(movie), wikidataId: movie.wikidataId, imdbId: movie.imdbConflict ? null : movie.imdbId, description: movie.description, originalTitle: movie.originalTitle,
       sourceUpdatedAt: movie.sourceModifiedAt?.toISOString() ?? null, genres: genres.map((genre) => ({ ...genre, name: genre.name! })), companies,
-      credits: credits.map((credit) => ({ statementId: credit.statementId, role: ({ P161: "cast", P57: "director", P162: "producer" } as const)[credit.roleProperty as "P161" | "P57" | "P162"],
+      credits: credits.map((credit) => ({ statementId: credit.statementId, role: ({ P161: "cast", P57: "director", P162: "producer", P58: "writer", P1431: "executive_producer" } as const)[credit.roleProperty as "P161" | "P57" | "P162" | "P58" | "P1431"],
         wikidataId: credit.wikidataId!, name: credit.name, characterNames: [...new Set([...credit.characterNames,
           ...characterQidsFromQualifiers(credit.qualifiers).map((qid) => characterLabels[qid]?.name).filter((name): name is string => !!name)])], rank: credit.rank as "normal" | "preferred" | "deprecated" })) };
   }

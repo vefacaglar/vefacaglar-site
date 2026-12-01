@@ -11,6 +11,7 @@ export const tvSeries = pgTable("tv_series", {
   network: text("network"), webChannel: text("web_channel"),
   rating: doublePrecision("rating"), sourceUrl: text("source_url").notNull(), officialSite: text("official_site"),
   isDeleted: boolean("is_deleted").notNull().default(false),
+  crewComplete: boolean("crew_complete").notNull().default(false),
   castComplete: boolean("cast_complete").notNull().default(false),
   castUpdatedAt: timestamp("cast_updated_at", { withTimezone: true, mode: "date" }),
   hierarchyComplete: boolean("hierarchy_complete").notNull().default(false),

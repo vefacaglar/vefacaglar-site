@@ -7,7 +7,7 @@ import type { ITvCastRepository,TvCastRole } from "./tv-cast.types";
 const role=(id=500000,birthDate:string|null="1980-01-02"):TvCastRole=>({person:{externalId:id,name:"Actor Example",birthDate,deathDate:null,gender:null,country:null,sourceUpdatedAt:null,sourceUrl:`https://www.tvmaze.com/people/${id}/actor`},characterId:id,characterName:"Character",characterSourceUrl:`https://www.tvmaze.com/characters/${id}/character`,castOrder:0,self:false,voice:null});
 function setup(rows=[role()]) {
   const repository:Record<keyof ITvCastRepository,any>={state:vi.fn().mockResolvedValue({identityMap:Array.from({length:1002},(_,i)=>({externalId:i+1,qid:`Q${i+1}`})),identitiesCheckedAt:new Date()}),identities:vi.fn(),prepare:vi.fn(),candidates:vi.fn().mockResolvedValueOnce([{seriesId:1,sourceUrl:"https://www.tvmaze.com/shows/1/example",requestedAt:new Date()}]).mockResolvedValue([]),publish:vi.fn().mockResolvedValue({people:1,matched:1,merged:0}),identityCandidates:vi.fn().mockImplementation(async ids=>ids),existingFilmQids:vi.fn().mockResolvedValue(["Q99999"]),failure:vi.fn(),hasMore:vi.fn().mockResolvedValue(false)};
-  const client={cast:vi.fn().mockResolvedValue(rows)};
+  const client={cast:vi.fn().mockResolvedValue(rows),crew:vi.fn().mockResolvedValue([])};
   const identities={identities:vi.fn(),castBirthdates:vi.fn().mockResolvedValue([{seriesId:1,showQid:"Q9999",qid:"Q99999",name:"Actor Example",birthDate:"1980-01-02"}])};
   const handler=new RefreshTvCastHandler(client as unknown as TvmazeClient,identities as unknown as TvPersonIdentityClient,repository);
   return{repository,client,identities,handler};
@@ -38,6 +38,19 @@ describe("RefreshTvCastHandler",()=>{
   });
   it("preserves the previous snapshot on provider backoff",async()=>{
     const{handler,client,repository}=setup();client.cast.mockRejectedValueOnce(new TvmazeError("tvmaze_http_429",429));await expect(handler.handle()).rejects.toThrow("tvmaze_http_429");expect(repository.publish).not.toHaveBeenCalled();
+  });
+  it("publishes crew with exact identities alongside cast",async()=>{
+    const {handler,client,repository}=setup();
+    client.crew.mockResolvedValue([{person:role(1).person,role:"Executive Producer"}]);
+    await handler.handle();
+    expect(repository.publish.mock.calls[0][5]).toEqual([{person:role(1).person,role:"Executive Producer"}]);
+    expect(repository.publish.mock.calls[0][2].get(1)).toEqual({qid:"Q1",method:"tvmaze_person_id"});
+  });
+  it("retains cast and crew snapshots when crew retrieval fails",async()=>{
+    const {handler,client,repository}=setup();
+    client.crew.mockRejectedValue(new TvmazeError("tvmaze_http_503",503));
+    await expect(handler.handle()).rejects.toThrow("tvmaze_http_503");
+    expect(repository.publish).not.toHaveBeenCalled();
   });
   it("does not stage partial identity refresh results",async()=>{
     const{handler,repository,identities}=setup();repository.state.mockResolvedValue({identityMap:null,identitiesCheckedAt:null});identities.identities.mockRejectedValue(new Error("incomplete"));await expect(handler.handle()).rejects.toThrow("incomplete");expect(repository.identities).not.toHaveBeenCalled();expect(repository.publish).not.toHaveBeenCalled();

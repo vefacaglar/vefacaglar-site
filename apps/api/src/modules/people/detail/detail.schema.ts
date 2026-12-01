@@ -6,7 +6,7 @@ export const PersonQuerySchema = Type.Object({ page: Type.Optional(Type.Integer(
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 48 })) });
 const creditFields = {
   title: Type.String(), releaseYear: nullableNumber,
-  roles: Type.Array(Type.Union([Type.Literal("cast"), Type.Literal("director"), Type.Literal("producer")])),
+  roles: Type.Array(Type.String()),
   characters: Type.Array(Type.String()), voice: Type.Boolean(), self: Type.Boolean(),
 };
 export const PersonCreditSchema = Type.Union([

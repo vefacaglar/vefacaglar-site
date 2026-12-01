@@ -1,7 +1,7 @@
 import { cache } from "react";
 import { httpClient } from "./httpClient";
 export type PersonCredit = {
-  title: string; releaseYear: number | null; roles: ("cast" | "director" | "producer")[];
+  title: string; releaseYear: number | null; roles: string[];
   characters: string[]; voice: boolean; self: boolean;
 } & ({ kind: "film"; id: string; slug: string } | { kind: "tv_series"; id: number });
 export interface PersonPage {
@@ -28,8 +28,12 @@ export function personCreditHref(credit: PersonCredit): string {
   return credit.kind === "film" ? `/explore/movies/${encodeURIComponent(credit.slug)}` : `/explore/tv-series/${credit.id}`;
 }
 export function personCreditRoles(credit: PersonCredit): string {
-  const labels = { cast: "Cast", director: "Director", producer: "Producer" };
-  const roles = credit.roles.filter((role) => role !== "cast" || credit.characters.length === 0).map((role) => labels[role]);
+  const labels = { cast: "Cast", director: "Director", producer: "Producer", writer: "Writer", executive_producer: "Executive producer" };
+  const roles = credit.roles.filter((role) => role !== "cast" || credit.characters.length === 0).map((role) => labels[role as keyof typeof labels] ?? role);
   return [...roles, credit.characters.length ? credit.characters.join(", ") : null,
     credit.voice ? "Voice" : null, credit.self ? "Self" : null].filter(Boolean).join(" · ");
 }
+
+export interface TvPersonSummary { id: string; name: string; roles: string[] }
+export const searchTvPeople = cache((q: string) => personJson<{ items: TvPersonSummary[] }>(
+  `/api/tv-series/people?${new URLSearchParams({ q, limit: "12" })}`));

@@ -54,6 +54,12 @@ describe("Wikidata movie normalization", () => {
     expect(result.credits[0].characterNames).toEqual(["Vito", "Vito Corleone"]);
     expect(result.credits[0].qualifiers).toEqual(cast.qualifiers);
   });
+  it("imports screenwriters and executive producers with their exact source roles", () => {
+    const result = normalizeMovie(movie({ P58: [statement("P58", { id: "Q123" })],
+      P1431: [statement("P1431", { id: "Q456" })] }), "Q47703");
+    expect(result.credits.map((credit) => [credit.roleProperty, credit.personQid])).toEqual([["P58", "Q123"], ["P1431", "Q456"]]);
+    expect(() => normalizeMovie(movie({ P58: [statement("P58", {})] }), "Q47703")).toThrow();
+  });
   it("rejects conflicting GUIDs and keeps ambiguous IMDb IDs unknown", () => {
     expect(() => normalizeMovie(movie({ P161: [statement("P161", { id: "Q1" }, "same"), statement("P161", { id: "Q2" }, "same")] }), "Q47703")).toThrow();
     const result = normalizeMovie(movie({ P345: [statement("P345", "tt0068646", "a"), statement("P345", "tt0111161", "b")] }), "Q47703");

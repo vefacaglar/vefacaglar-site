@@ -8,7 +8,7 @@ import styles from "./movieCards.module.css";
 /** Text-only people rows for catalog search results, styled like the film list. */
 export default function MoviePeopleList({ people, lang }: { people: MoviePersonSummary[]; lang: string }) {
   const dict = getDictionary(lang);
-  const roleLabels: Record<MoviePersonRole, string> = { cast: dict.movie_role_cast, director: dict.movie_role_director, producer: dict.movie_role_producer };
+  const roleLabels: Record<MoviePersonRole, string> = { cast: dict.movie_role_cast, director: dict.movie_role_director, producer: dict.movie_role_producer, writer: "Writer", executive_producer: "Executive producer" };
   return (
     <ul className={styles.grid}>
       {people.map((person) => (

@@ -22,7 +22,7 @@ export interface MovieList {
   totalPages: number;
   ranking: MovieRanking;
 }
-export type MoviePersonRole = "cast" | "director" | "producer";
+export type MoviePersonRole = "cast" | "director" | "producer" | "writer" | "executive_producer";
 export interface MoviePersonFilm extends MovieCard { roles: MoviePersonRole[] }
 export interface MoviePersonPage {
   person: { wikidataId: string; name: string };

@@ -18,3 +18,11 @@ export const tvCastState = pgTable("tv_cast_state", {
   id: varchar("id", { length: 32 }).primaryKey(),
   identityMap: jsonb("identity_map"), identitiesCheckedAt: timestamp("identities_checked_at", { withTimezone: true, mode: "date" }),
 });
+
+export const tvCrew = pgTable("tv_crew", {
+  seriesId: integer("series_id").notNull().references(() => tvSeries.id, { onDelete: "cascade" }),
+  personId: uuid("person_id").notNull().references(() => moviePeople.id),
+  role: varchar("role", { length: 120 }).notNull(),
+  sourceUrl: text("source_url").notNull(),
+  fetchedAt: timestamp("fetched_at", { withTimezone: true, mode: "date" }).notNull(),
+}, (table) => [primaryKey({ columns: [table.seriesId, table.personId, table.role] }), index("tv_crew_person_idx").on(table.personId)]);
