@@ -3,8 +3,10 @@ import { httpClient } from "./httpClient";
 export interface TvPreferences {
   rating: number | null;
   note: string | null;
+  saved: boolean;
   ratingVersion: number;
   noteVersion: number;
+  savedVersion: number;
 }
 /** Private request only. A signed-in response is never shared or persisted in Next's cache. */
 export async function getMyTvPreferences(id: number): Promise<TvPreferences | null> {

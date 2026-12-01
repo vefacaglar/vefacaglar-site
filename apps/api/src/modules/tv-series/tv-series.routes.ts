@@ -8,8 +8,10 @@ import { GetTvSeriesParamsSchema, TvSeriesDetailSchema, type GetTvSeriesParams }
 import { GetTvSeasonHandler } from "./season/season.handler";
 import { GetTvSeasonParamsSchema, TvSeasonDetailSchema, type GetTvSeasonParams } from "./season/season.schema";
 import { tvPreferencesRoutes } from "./preferences/preferences.routes";
+import { tvLibraryRoutes } from "./library/library.routes";
 export async function tvSeriesRoutes(app: FastifyInstance) {
   await app.register(tvPreferencesRoutes);
+  await app.register(tvLibraryRoutes);
   await app.register(tvSeriesPublicRoutes);
 }
 async function tvSeriesPublicRoutes(app: FastifyInstance) {

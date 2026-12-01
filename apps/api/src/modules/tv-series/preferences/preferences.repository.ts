@@ -5,9 +5,10 @@ import { DbProvider } from "../../../db.provider";
 import type { TvPreferences } from "./preferences.schema";
 import type { ITvPreferencesRepository, TvPreferenceWriteResult } from "./preferences.repository.interface";
 
-const emptyPreferences = (): TvPreferences => ({ rating: null, note: null, ratingVersion: 0, noteVersion: 0 });
+const emptyPreferences = (): TvPreferences => ({ rating: null, note: null, saved: false, ratingVersion: 0, noteVersion: 0, savedVersion: 0 });
 function publicPreferences(row: typeof userTvSeriesPreferences.$inferSelect): TvPreferences {
-  return { rating: row.rating, note: row.note, ratingVersion: row.ratingVersion, noteVersion: row.noteVersion };
+  return { rating: row.rating, note: row.note, saved: row.saved,
+    ratingVersion: row.ratingVersion, noteVersion: row.noteVersion, savedVersion: row.savedVersion };
 }
 
 @injectable()
@@ -35,7 +36,11 @@ export class DrizzleTvPreferencesRepository implements ITvPreferencesRepository 
     return this.setField(userId, seriesId, "note", note, expectedVersion);
   }
 
-  private async setField(userId: string, seriesId: number, field: "rating" | "note", value: string | number | null,
+  setSaved(userId: string, seriesId: number, saved: boolean, expectedVersion: number) {
+    return this.setField(userId, seriesId, "saved", saved, expectedVersion);
+  }
+
+  private async setField(userId: string, seriesId: number, field: "rating" | "note" | "saved", value: string | number | boolean | null,
     expectedVersion: number): Promise<TvPreferenceWriteResult> {
     return this.dbProvider.transaction(async () => {
       const db = this.dbProvider.client;
@@ -43,14 +48,11 @@ export class DrizzleTvPreferencesRepository implements ITvPreferencesRepository 
       const [series] = await db.select({ id: tvSeries.id }).from(tvSeries)
         .where(and(eq(tvSeries.id, seriesId), eq(tvSeries.isDeleted, false))).for("share");
       if (!series) return { kind: "missing" };
-      const versionColumn = field === "rating" ? userTvSeriesPreferences.ratingVersion : userTvSeriesPreferences.noteVersion;
-      const patch = field === "rating"
-        ? { rating: value as number | null, ratingVersion: sql`${versionColumn} + 1`, updatedAt: new Date() }
-        : { note: value as string | null, noteVersion: sql`${versionColumn} + 1`, updatedAt: new Date() };
+      const versionKey = `${field}Version` as const;
+      const versionColumn = userTvSeriesPreferences[versionKey];
+      const patch = { [field]: value, [versionKey]: sql`${versionColumn} + 1`, updatedAt: new Date() };
       const owner = and(eq(userTvSeriesPreferences.userId, userId), eq(userTvSeriesPreferences.seriesId, seriesId));
-      const inserted = field === "rating"
-        ? { userId, seriesId, rating: value as number | null, ratingVersion: 1 }
-        : { userId, seriesId, note: value as string | null, noteVersion: 1 };
+      const inserted = { userId, seriesId, [field]: value, [versionKey]: 1 };
       const rows = expectedVersion === 0
         ? await db.insert(userTvSeriesPreferences).values(inserted).onConflictDoUpdate({
             target: [userTvSeriesPreferences.userId, userTvSeriesPreferences.seriesId],
@@ -60,7 +62,7 @@ export class DrizzleTvPreferencesRepository implements ITvPreferencesRepository 
             .where(and(owner, eq(versionColumn, expectedVersion))).returning();
       if (rows[0]) return { kind: "saved", preferences: publicPreferences(rows[0]) };
       const current = await this.stored(userId, seriesId);
-      const version = field === "rating" ? current.ratingVersion : current.noteVersion;
+      const version = current[versionKey];
       // An exact retry after a lost response is acknowledged without another write.
       if (version === expectedVersion + 1 && current[field] === value) {
         return { kind: "saved", preferences: current };

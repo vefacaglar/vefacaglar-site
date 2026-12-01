@@ -1,15 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("../../../lib/httpClient", () => ({ httpClient: { put: vi.fn(), get: vi.fn() } }));
 import { cookies } from "next/headers";
+import { revalidatePath } from "next/cache";
 import { httpClient } from "../../../lib/httpClient";
-import { setTvPersonalNote, setTvPersonalRating } from "./preferences.actions";
-const preferences = { rating: 8, note: "Note", ratingVersion: 3, noteVersion: 2 };
+import { setTvPersonalNote, setTvPersonalRating, setTvSaved } from "./preferences.actions";
+const preferences = { rating: 8, note: "Note", saved: true, ratingVersion: 3, noteVersion: 2, savedVersion: 1 };
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(cookies).mockResolvedValue({ get: () => ({ value: "owner-token" }) } as never);
 });
 describe("private TV preferences actions", () => {
+  it.each([true, false])("sends the desired saved state %s and refreshes profile data", async (saved) => {
+    vi.mocked(httpClient.put).mockResolvedValue(Response.json({ ...preferences, saved }));
+    await setTvSaved(1, saved, 0);
+    expect(httpClient.put).toHaveBeenCalledWith("/api/tv-series/1/preferences/saved", { saved, expectedVersion: 0 }, { headers: { Authorization: "Bearer owner-token" } });
+    expect(revalidatePath).toHaveBeenCalledWith("/profile/[username]", "layout");
+  });
   it("requires a session and makes no anonymous mutation", async () => {
     vi.mocked(cookies).mockResolvedValue({ get: () => undefined } as never);
     expect((await setTvPersonalRating(1, 8, 0)).error).toMatch(/sign in/i);

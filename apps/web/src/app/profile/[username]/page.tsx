@@ -16,6 +16,8 @@ import PrivateProfile from "../components/PrivateProfile";
 import { sortShelf } from "../libraryShelf";
 import { activityStatusLabel } from "../../explore/games/gameLogStatus";
 import { getProfileMovieLibrary } from "../movieLibrary";
+import { getProfileTvLibrary } from "../tvLibrary";
+import { tvSeriesYears } from "../../../lib/tvSeries";
 
 const RECENT_COUNT = 12;
 
@@ -52,7 +54,7 @@ export default async function ProfileOverview(props: OverviewProps) {
   }
 
   const library = result.data;
-  const movieLibrary = await getProfileMovieLibrary(handle);
+  const [movieLibrary, tvLibrary] = await Promise.all([getProfileMovieLibrary(handle), getProfileTvLibrary(handle)]);
   const dict = getDictionary(lang);
   const { summary, games, recentActivity, user, isOwner } = library;
   const name = user.displayName || user.username;
@@ -207,6 +209,43 @@ export default async function ProfileOverview(props: OverviewProps) {
             )}
           </>
         )}
+      </section>
+      <section className={styles.section}>
+        <div className={styles.sectionHead}>
+          <h2 className={styles.sectionTitle}>TV series</h2>
+          {tvLibrary && tvLibrary.summary.seriesCount > 0 && (
+            <Link href={localizeHref(profilePath(user.username, "tv-series"), lang)} className={styles.sectionLink}>
+              View all TV series
+            </Link>
+          )}
+        </div>
+        {!tvLibrary ? <p className={styles.muted}>The TV series library is temporarily unavailable.</p> : <>
+          <dl className={styles.stats}>
+            <div className={styles.stat}><dt className={styles.statLabel}>TV series</dt><dd className={styles.statValue}>{tvLibrary.summary.seriesCount}</dd></div>
+            <div className={styles.stat}><dt className={styles.statLabel}>Saved</dt><dd className={styles.statValue}>{tvLibrary.summary.savedSeriesCount}</dd></div>
+            <div className={styles.stat}><dt className={styles.statLabel}>Rated</dt><dd className={styles.statValue}>{tvLibrary.summary.ratedSeriesCount}</dd></div>
+            <div className={styles.stat}><dt className={styles.statLabel}>Average rating</dt><dd className={styles.statValue}>{tvLibrary.summary.averageRating ?? "—"}{tvLibrary.summary.averageRating !== null && <span className={styles.statUnit}>/10</span>}</dd></div>
+          </dl>
+          {tvLibrary.series.length === 0 ? <p className={styles.muted}>Saved and rated TV series will appear here.</p> : (
+            <ul className={styles.movieShelf}>
+              {tvLibrary.series.slice(0, 6).map((series) => (
+                <li key={series.id} className={styles.movieShelfItem}>
+                  <Link href={localizeHref(`/explore/tv-series/${series.id}`, lang)} className={styles.movieShelfCard}>
+                    <span className={styles.movieShelfTitle}>{series.title}</span>
+                    <span className={styles.movieShelfMeta}>
+                      <span className={series.rating !== null ? styles.movieShelfRating : undefined}>{series.rating === null ? "Not rated" : `${series.rating}/10`}</span>
+                      {series.saved && <span>Saved</span>}
+                      {tvSeriesYears(series) && <span className={styles.movieShelfYear}>{tvSeriesYears(series)}</span>}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+          {tvLibrary.series.length > 0 && <p className={styles.muted}>
+            TV series information from <a href="https://www.tvmaze.com">TVmaze</a>, shared under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA</a>.
+          </p>}
+        </>}
       </section>
     </>
   );

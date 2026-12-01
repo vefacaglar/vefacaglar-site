@@ -95,6 +95,8 @@ import { TV_SERIES_SEARCH_READER, MeilisearchTvSeriesSearchReader } from "./modu
 
 import { TV_PREFERENCES_REPOSITORY } from "./modules/tv-series/preferences/preferences.repository.interface";
 import { DrizzleTvPreferencesRepository } from "./modules/tv-series/preferences/preferences.repository";
+import { TV_LIBRARY_REPOSITORY } from "./modules/tv-series/library/library.repository.interface";
+import { DrizzleTvLibraryRepository } from "./modules/tv-series/library/library.repository";
 
 import { PEOPLE_REPOSITORY } from "./modules/people/people.repository.interface";
 import { DrizzlePeopleRepository } from "./modules/people/people.repository";
@@ -110,6 +112,7 @@ container.registerSingleton(TV_POPULARITY_REPOSITORY, DrizzleTvPopularityReposit
 container.registerSingleton(TV_INDEX_REPOSITORY, DrizzleTvIndexRepository);
 container.registerSingleton(TV_SERIES_REPOSITORY, DrizzleTvSeriesRepository);
 container.registerSingleton(TV_PREFERENCES_REPOSITORY, DrizzleTvPreferencesRepository);
+container.registerSingleton(TV_LIBRARY_REPOSITORY, DrizzleTvLibraryRepository);
 container.registerSingleton(PEOPLE_REPOSITORY, DrizzlePeopleRepository);
 container.registerSingleton(TV_CAST_REPOSITORY, DrizzleTvCastRepository);
 container.registerSingleton(TV_DASHBOARD_REPOSITORY, DrizzleTvDashboardRepository);

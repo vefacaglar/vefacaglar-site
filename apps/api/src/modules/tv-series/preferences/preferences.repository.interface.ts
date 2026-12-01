@@ -8,4 +8,5 @@ export interface ITvPreferencesRepository {
   find(userId: string, seriesId: number): Promise<TvPreferences | null>;
   setRating(userId: string, seriesId: number, rating: number | null, expectedVersion: number): Promise<TvPreferenceWriteResult>;
   setNote(userId: string, seriesId: number, note: string | null, expectedVersion: number): Promise<TvPreferenceWriteResult>;
+  setSaved(userId: string, seriesId: number, saved: boolean, expectedVersion: number): Promise<TvPreferenceWriteResult>;
 }

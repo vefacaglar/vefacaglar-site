@@ -53,11 +53,11 @@ export default async function TvSeriesDetailPage({ params }: Props) {
     </dl>}
     {preferences && user ? <TvPreferences key={`${user.id}:${series.id}`} seriesId={series.id} initial={preferences} />
       : <section className={styles.section} aria-labelledby="tv-your-preferences">
-        <h2 id="tv-your-preferences">Your rating and note</h2>
+        <h2 id="tv-your-preferences">Your TV series</h2>
         {preferencesUnavailable ? <>
-          <p className={styles.note}>Your saved rating and note are temporarily unavailable.</p>
+          <p className={styles.note}>Your TV series preferences are temporarily unavailable.</p>
           <a className="btnGhost" href={localizeHref(`/explore/tv-series/${series.id}`, lang)}>Try again</a>
-        </> : <Link className="btnAccent" href={getLoginHref(localizeHref(`/explore/tv-series/${series.id}`, lang))}>Sign in to rate and add a personal note</Link>}
+        </> : <Link className="btnAccent" href={getLoginHref(localizeHref(`/explore/tv-series/${series.id}`, lang))}>Sign in to save, rate and add a personal note</Link>}
       </section>}
     <section className={styles.section} aria-labelledby="tv-seasons">
       <h2 id="tv-seasons">Seasons</h2>

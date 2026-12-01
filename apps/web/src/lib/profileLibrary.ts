@@ -126,7 +126,7 @@ function withDefaults(data: ProfileLibrary): ProfileLibrary {
 }
 
 /** Path of a user's profile, e.g. `/profile/vefa`. */
-export function profilePath(username: string, sub?: "games" | "movies"): string {
+export function profilePath(username: string, sub?: "games" | "movies" | "tv-series"): string {
   const base = `/profile/${encodeURIComponent(username)}`;
   return sub ? `${base}/${sub}` : base;
 }

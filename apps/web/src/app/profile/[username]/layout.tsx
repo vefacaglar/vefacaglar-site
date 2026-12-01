@@ -9,6 +9,7 @@ import { decodeUsername, getProfileLibrary, profilePath } from "../../../lib/pro
 import { librarySignOutAction } from "../../../components/library/actions";
 import ProfileTabs from "../components/ProfileTabs";
 import { getProfileMovieLibrary } from "../movieLibrary";
+import { getProfileTvLibrary } from "../tvLibrary";
 
 interface ProfileLayoutProps {
   params: Promise<{ username: string }>;
@@ -50,7 +51,9 @@ export default async function UserProfileLayout(props: ProfileLayoutProps) {
   if (result.kind === "private") return <>{props.children}</>;
 
   const library = result.data;
-  const movieLibrary = await getProfileMovieLibrary(decodeUsername(username));
+  const [movieLibrary, tvLibrary] = await Promise.all([
+    getProfileMovieLibrary(decodeUsername(username)), getProfileTvLibrary(decodeUsername(username)),
+  ]);
   const lang = await getActiveLanguage();
   const dict = getDictionary(lang);
   const { user, isOwner } = library;
@@ -92,6 +95,7 @@ export default async function UserProfileLayout(props: ProfileLayoutProps) {
           basePath={profilePath(user.username)}
           gameCount={library.summary.gameCount}
           movieCount={movieLibrary?.summary.filmCount}
+          tvCount={tvLibrary?.summary.seriesCount}
         />
       </div>
 

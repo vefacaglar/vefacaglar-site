@@ -196,6 +196,7 @@ describe("profilePath", () => {
   it("appends a sub-page", () => {
     expect(profilePath("vefa", "games")).toBe("/profile/vefa/games");
     expect(profilePath("vefa", "movies")).toBe("/profile/vefa/movies");
+    expect(profilePath("vefa", "tv-series")).toBe("/profile/vefa/tv-series");
   });
 });
 
