@@ -49,6 +49,7 @@ async function main() {
         if(!lateCast){lateCast=true;await db.execute(sql`insert into tv_series(id,name,source_url)values(4000000,'Later cast title','https://www.tvmaze.com/shows/4000000/later')on conflict do nothing`);await db.execute(sql`insert into tv_cast_queue(series_id)values(4000000)`);await db.execute(sql`update tv_cast_queue set requested_at=requested_at+interval '1 microsecond' where series_id=${id}`);}
         return[];
       },
+      crew:async()=>[],
     } as unknown as TvmazeClient;
     const identities={identities:async()=>Array.from({length:1002},(_,i)=>({externalId:i+1,qid:`Q${i+1}`})),castBirthdates:async()=>[]} as unknown as TvPersonIdentityClient;
     const catalog=new SyncTvSeriesHandler(mockClient,source),cast=new RefreshTvCastHandler(mockClient,identities,castRepo),indexRepo=new DrizzleTvIndexRepository(provider),indexClient=new TvIndexClient();
@@ -69,6 +70,7 @@ async function main() {
     await resume(castJob);
     const castResult=await service.run("catalog.tv-series.cast.refresh",message=>messages.push(message));
     assert.ok(castResult.processed>160);assert.equal((await db.execute(sql`select cast_complete from tv_series where id=4000000`))[0].cast_complete,false,"new title is deferred beyond closed cast cohort");
+    assert.ok(Number((await db.execute(sql`select count(*)::int n from tv_series where cast_complete and crew_complete`))[0].n)>160,"captured cast and crew snapshots are published");
     assert.ok((await db.execute(sql`select series_id from tv_cast_queue where series_id=4000000`)).length);
     assert.ok(messages.length<500,"progress must stay aggregated");
     // Cross former 40x1000 index cap and change dirty state continuously while
