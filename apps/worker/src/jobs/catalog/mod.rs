@@ -37,6 +37,8 @@ struct CliCheckpoint {
     complete: bool,
 }
 
+type CheckpointParser = fn(&str) -> Result<Option<CliCheckpoint>>;
+
 struct CliSpec {
     prefix: &'static str,
     label: &'static str,
@@ -48,7 +50,7 @@ struct CliSpec {
     /// Legacy movie title batches may request a continuation. New jobs keep
     /// ordinary batches inside the same job ID.
     continues: bool,
-    checkpoint: Option<fn(&str) -> Result<Option<CliCheckpoint>>>,
+    checkpoint: Option<CheckpointParser>,
 }
 const POPULARITY: CliSpec = CliSpec {
     prefix: PREFIX,
@@ -311,18 +313,16 @@ async fn run_command_with_spec(
             line = lines.recv(), if !output_closed => {
                 match line {
                     Some((level, line)) => {
-                        if level == LogLevel::Info {
-                            if let Some(parse) = spec.checkpoint {
-                                match parse(&line) {
-                                    Ok(Some(checkpoint)) => {
-                                        let progress = Progress { phase: Some(spec.phase.into()), processed: Some(checkpoint.processed), ..Default::default() };
-                                        if let Err(error) = io.checkpoint(&progress, checkpoint.value).await { break Err(error); }
-                                        checkpoint_complete = checkpoint.complete;
-                                        continue;
-                                    },
-                                    Ok(None) => {},
-                                    Err(error) => break Err(error),
-                                }
+                        if level == LogLevel::Info && let Some(parse) = spec.checkpoint {
+                            match parse(&line) {
+                                Ok(Some(checkpoint)) => {
+                                    let progress = Progress { phase: Some(spec.phase.into()), processed: Some(checkpoint.processed), ..Default::default() };
+                                    if let Err(error) = io.checkpoint(&progress, checkpoint.value).await { break Err(error); }
+                                    checkpoint_complete = checkpoint.complete;
+                                    continue;
+                                },
+                                Ok(None) => {},
+                                Err(error) => break Err(error),
                             }
                         }
                         if spec.continues && level == LogLevel::Info {
