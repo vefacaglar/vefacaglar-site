@@ -14,7 +14,6 @@ export default function TvPreferences({ seriesId, initial }: { seriesId: number;
   const noteId = useId();
   const [preferences, setPreferences] = useState(initial);
   const preferencesRef = useRef(initial);
-  const savedRating = { value: preferences.rating, version: preferences.ratingVersion };
   const savedNote = { value: preferences.note, version: preferences.noteVersion };
   const [rating, setRating] = useState<number | null>(initial.rating);
   const [note, setNote] = useState(initial.note ?? "");
@@ -29,6 +28,7 @@ export default function TvPreferences({ seriesId, initial }: { seriesId: number;
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
   const [noteConflict, setNoteConflict] = useState(false);
   const ratingBusy = useRef(false);
+  const queuedRating = useRef<{ value: number | null } | null>(null);
   const noteBusy = useRef(false);
   const savedBusy = useRef(false);
 
@@ -56,22 +56,43 @@ export default function TvPreferences({ seriesId, initial }: { seriesId: number;
     finally { savedBusy.current = false; setSavedPending(false); }
   }
 
-  async function saveRating(value: number | null) {
-    if (ratingBusy.current) return;
+  async function saveRating(requested: number | null) {
+    if (ratingBusy.current) {
+      // Keep the newest choice so a selection made mid-request is saved afterwards, not lost.
+      queuedRating.current = { value: requested };
+      setRating(requested);
+      return;
+    }
     ratingBusy.current = true;
     setRatingPending(true);
     setRatingError(null);
     setRatingMessage(null);
+    let value = requested;
     try {
-      const result = await setTvPersonalRating(seriesId, value, savedRating.version);
-      const merged = result.preferences ? mergeSaved(result.preferences) : null;
-      if (result.error) setRatingError(result.error);
-      else if (merged) {
-        setRating(merged.rating);
-        setRatingMessage(value === null ? dict.tv_pref_rating_cleared : dict.tv_pref_rating_saved);
+      for (;;) {
+        setRating(value);
+        queuedRating.current = null;
+        const result = await setTvPersonalRating(seriesId, value, preferencesRef.current.ratingVersion);
+        if (result.preferences) mergeSaved(result.preferences);
+        if (result.error) {
+          queuedRating.current = null;
+          setRatingError(result.error);
+          break;
+        }
+        const queued = queuedRating.current as { value: number | null } | null;
+        if (queued && queued.value !== preferencesRef.current.rating) { value = queued.value; continue; }
+        setRatingMessage(preferencesRef.current.rating === null ? dict.tv_pref_rating_cleared : dict.tv_pref_rating_saved);
+        break;
       }
-    } catch { setRatingError(dict.tv_pref_rating_unconfirmed); }
-    finally { ratingBusy.current = false; setRatingPending(false); }
+    } catch {
+      queuedRating.current = null;
+      setRatingError(dict.tv_pref_rating_unconfirmed);
+    } finally {
+      // Always end on the server-confirmed rating.
+      setRating(preferencesRef.current.rating);
+      ratingBusy.current = false;
+      setRatingPending(false);
+    }
   }
   async function saveNote(value: string | null) {
     if (noteBusy.current) return;
@@ -80,7 +101,7 @@ export default function TvPreferences({ seriesId, initial }: { seriesId: number;
     setNoteError(null);
     setNoteMessage(null);
     try {
-      const result = await setTvPersonalNote(seriesId, value, savedNote.version);
+      const result = await setTvPersonalNote(seriesId, value, preferences.noteVersion);
       const merged = result.preferences ? mergeSaved(result.preferences) : null;
       setNoteConflict(!!result.conflict);
       if (result.error) setNoteError(result.error);
@@ -101,26 +122,25 @@ export default function TvPreferences({ seriesId, initial }: { seriesId: number;
       {savedError && <p className={styles.error} role="alert">{savedError}</p>}
       <p className={styles.status} role="status">{savedMessage || (savedPending ? dict.tv_pref_saving : "")}</p>
     </div>
-    <form className={styles.ratingForm} onSubmit={(event) => { event.preventDefault(); void saveRating(rating); }}>
+    <div className={styles.ratingForm}>
       <div className={styles.heading}>
         <span id={`${ratingId}-label`}>{dict.tv_pref_your_rating}</span>
-        <span className={styles.saved}>{savedRating.value === null ? dict.tv_pref_not_rated : dict.tv_pref_saved_rating.replace("{value}", String(savedRating.value))}</span>
+        <span className={styles.saved}>{preferences.rating === null ? dict.tv_pref_not_rated : dict.tv_pref_saved_rating.replace("{value}", String(preferences.rating))}</span>
       </div>
-      <fieldset className={styles.ratingChoices} disabled={ratingPending}>
+      <fieldset className={styles.ratingChoices} aria-busy={ratingPending}>
         <legend className={styles.srOnly}>{dict.tv_pref_rating_legend}</legend>
         {Array.from({ length: 10 }, (_, index) => index + 1).map((value) => <label className={styles.ratingOption} key={value}>
           <input className={styles.ratingInput} type="radio" name={ratingId} value={value} checked={rating === value}
-            onChange={() => { setRating(value); setRatingMessage(null); }} aria-label={dict.tv_pref_rating_option.replace("{value}", String(value))} />
+            onChange={() => void saveRating(value)} aria-label={dict.tv_pref_rating_option.replace("{value}", String(value))} />
           <span className={styles.ratingBox}>{value}</span>
         </label>)}
       </fieldset>
-      <div className={styles.actions}>
-        <button type="submit" className="btnAccent" disabled={ratingPending || rating === savedRating.value}>{ratingPending ? dict.tv_pref_saving : dict.tv_pref_save_rating}</button>
-        {savedRating.value !== null && <button type="button" className="btnGhost" disabled={ratingPending} onClick={() => { setRating(null); void saveRating(null); }}>{dict.tv_pref_clear_rating}</button>}
-      </div>
+      {preferences.rating !== null && <div className={styles.actions}>
+        <button type="button" className="btnGhost" disabled={ratingPending} onClick={() => void saveRating(null)}>{dict.tv_pref_clear_rating}</button>
+      </div>}
       {ratingError && <p className={styles.error} role="alert">{ratingError}</p>}
       <p className={styles.status} role="status">{ratingMessage || (ratingPending ? dict.tv_pref_saving_rating : "")}</p>
-    </form>
+    </div>
     <form className={styles.noteForm} onSubmit={(event) => { event.preventDefault(); void saveNote(note); }}>
       <div className={styles.heading}><label htmlFor={noteId}>{dict.tv_pref_note}</label><span className={styles.saved}>{dict.tv_pref_private}</span></div>
       <textarea id={noteId} value={note} onChange={(event) => { setNote(event.target.value); setNoteMessage(null); }}

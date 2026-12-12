@@ -74,13 +74,9 @@
   outline: 2px solid var(--text-heading);
   outline-offset: -5px;
 }
-.ratingOption:hover .ratingInput:not(:disabled):not(:checked) + .ratingBox {
+.ratingOption:hover .ratingInput:not(:checked) + .ratingBox {
   color: var(--text-heading);
   background: var(--border);
-}
-.ratingInput:disabled + .ratingBox {
-  opacity: 0.6;
-  cursor: wait;
 }
 .noteForm {
   margin-top: 28px;

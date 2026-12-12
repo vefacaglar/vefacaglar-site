@@ -6,7 +6,6 @@ import { getActiveLanguage } from "../../../lib/lang";
 import { getDictionary } from "../../../dictionaries";
 import type { TvPreferences } from "../../../lib/tvPreferences";
 export type TvPreferenceActionResult = { preferences?: TvPreferences; error?: string; conflict?: boolean };
-const FIELD_KEYS = { rating: "tv_err_field_rating", note: "tv_err_field_note" } as const;
 async function send(id: number, field: "rating" | "note" | "saved", value: number | string | boolean | null, expectedVersion: number): Promise<TvPreferenceActionResult> {
   const dict = getDictionary(await getActiveLanguage());
   if (!Number.isInteger(id) || id < 1 || id > 2147483647) return { error: dict.tv_err_unavailable };
@@ -27,8 +26,12 @@ async function send(id: number, field: "rating" | "note" | "saved", value: numbe
         if (!latest.ok) return { error: dict.tv_err_conflict_list_reload_failed };
         return { error: dict.tv_err_conflict_list, conflict: true, preferences: await latest.json() as TvPreferences };
       }
-      if (!latest.ok) return { error: dict.tv_err_conflict_reload_failed.replace("{field}", dict[FIELD_KEYS[field]]) };
-      return { error: dict.tv_err_conflict.replace("{field}", dict[FIELD_KEYS[field]]),
+      if (field === "rating") {
+        if (!latest.ok) return { error: dict.tv_err_conflict_rating_reload_failed };
+        return { error: dict.tv_err_conflict_rating, conflict: true, preferences: await latest.json() as TvPreferences };
+      }
+      if (!latest.ok) return { error: dict.tv_err_conflict_reload_failed.replace("{field}", dict.tv_err_field_note) };
+      return { error: dict.tv_err_conflict.replace("{field}", dict.tv_err_field_note),
         conflict: true, preferences: await latest.json() as TvPreferences };
     }
     if (response.status === 401) return { error: dict.tv_err_sign_in };
@@ -37,9 +40,9 @@ async function send(id: number, field: "rating" | "note" | "saved", value: numbe
       const errors = { rating: dict.tv_err_rating_range, note: dict.tv_err_note_length, saved: dict.tv_err_saved_choice };
       return { error: errors[field] };
     }
-    return { error: dict.tv_err_unconfirmed };
+    return { error: field === "note" ? dict.tv_err_unconfirmed : dict.tv_err_unconfirmed_change };
   } catch {
-    return { error: dict.tv_err_unreachable };
+    return { error: field === "note" ? dict.tv_err_unreachable : dict.tv_err_unreachable_retry };
   }
 }
 export async function setTvPersonalRating(id: number, rating: number | null, expectedVersion: number): Promise<TvPreferenceActionResult> {

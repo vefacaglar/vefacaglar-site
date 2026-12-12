@@ -42,7 +42,7 @@ describe("private TV preferences actions", () => {
     const result = await setTvPersonalRating(1, 9, 1);
     expect(result.conflict).toBe(true);
     expect(result.preferences).toEqual(preferences);
-    expect(result.error).toContain("draft is preserved");
+    expect(result.error).toBe("Your rating changed in another tab. The current rating is shown.");
     expect(httpClient.get).toHaveBeenCalledWith("/api/tv-series/1/preferences", { headers: { Authorization: "Bearer owner-token" }, cache: "no-store" });
   });
   it("keeps a failed conflict reload distinct from a confirmed saved value", async () => {
@@ -51,7 +51,21 @@ describe("private TV preferences actions", () => {
     const result = await setTvPersonalRating(1, 9, 1);
     expect(result.preferences).toBeUndefined();
     expect(result.conflict).toBeUndefined();
-    expect(result.error).toContain("could not be reloaded");
+    expect(result.error).toBe("Your rating changed in another tab. The current rating could not be reloaded. Reload the page.");
+  });
+  it("keeps the draft wording for note conflicts", async () => {
+    vi.mocked(httpClient.put).mockResolvedValue(new Response("{}", { status: 409 }));
+    vi.mocked(httpClient.get).mockResolvedValue(Response.json(preferences));
+    expect((await setTvPersonalNote(1, "x", 1)).error).toContain("Your draft is preserved");
+  });
+  it("uses draft-free wording for unconfirmed and unreachable rating and list changes", async () => {
+    vi.mocked(httpClient.put).mockResolvedValue(new Response("{}", { status: 500 }));
+    expect((await setTvPersonalRating(1, 9, 1)).error).toBe("Your change could not be saved. Try again.");
+    expect((await setTvSaved(1, true, 1)).error).toBe("Your change could not be saved. Try again.");
+    expect((await setTvPersonalNote(1, "x", 1)).error).toContain("Your draft is preserved");
+    vi.mocked(httpClient.put).mockRejectedValue(new Error("offline"));
+    expect((await setTvPersonalRating(1, 9, 1)).error).toBe("The server could not be reached. Try again.");
+    expect((await setTvSaved(1, true, 1)).error).toBe("The server could not be reached. Try again.");
   });
   it("keeps drafts retryable through network failure", async () => {
     vi.mocked(httpClient.put).mockRejectedValue(new Error("offline"));
@@ -61,7 +75,7 @@ describe("private TV preferences actions", () => {
     vi.mocked(getActiveLanguage).mockResolvedValue("tr");
     vi.mocked(httpClient.put).mockResolvedValue(new Response("{}", { status: 409 }));
     vi.mocked(httpClient.get).mockResolvedValue(Response.json(preferences));
-    expect((await setTvPersonalRating(1, 9, 1)).error).toBe("Puanın başka bir sekmede değişti. Taslağın korundu. Tekrar kaydetmeden önce kayıtlı değere göz at.");
+    expect((await setTvPersonalRating(1, 9, 1)).error).toBe("Puanın başka bir sekmede değişti. Güncel puan gösteriliyor.");
     expect((await setTvPersonalNote(1, "x".repeat(2001), 0)).error).toContain("2.000");
   });
   it("uses list wording for saved conflicts and keeps the latest state", async () => {
