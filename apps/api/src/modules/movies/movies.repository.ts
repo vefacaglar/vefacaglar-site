@@ -10,7 +10,7 @@ import { audienceRanking } from "./popularity/audience-ranking";
 import { MOVIE_AUDIENCE_SOURCE_ID, type AudienceSourceSummary } from "./popularity/audience.types";
 import { utcDay } from "./popularity/wikipedia-interest";
 import type { MovieCard } from "./list/list.schema";
-import type { IMoviesRepository, MovieSourceState } from "./movies.repository.interface";
+import type { IMoviesRepository, MovieListCardExtras, MovieSourceState } from "./movies.repository.interface";
 import type { MoviePersonRole } from "./people/detail/detail.schema";
 import type { MoviePersonSummary } from "./people/search/search.schema";
 import { posterInputsPatch, publicMoviePoster } from "./artwork/poster-source";
@@ -295,6 +295,33 @@ export class DrizzleMoviesRepository implements IMoviesRepository {
       .where(and(publicMovie(), inArray(movies.slug, slugs), isNotNull(moviePeople.name), sql`btrim(${moviePeople.name}) <> ''`))
       .orderBy(movies.slug, sql`(${movieCredits.rank} = 'preferred') desc`, asc(moviePeople.name), asc(movieCredits.statementId));
     return Object.fromEntries(rows.flatMap((row) => row.name?.trim() ? [[row.slug, row.name.trim()]] : []));
+  }
+  async findListCardExtras(slugs: string[]) {
+    if (!slugs.length) return {};
+    const db = this.dbProvider.client;
+    const named = (column: typeof moviePeople.name | typeof movieGenres.name) => and(isNotNull(column), sql`btrim(${column}) <> ''`);
+    const [directorRows, genreRows] = await Promise.all([
+      db.select({ slug: movies.slug, name: moviePeople.name }).from(movies)
+        .innerJoin(movieCredits, and(eq(movieCredits.movieId, movies.id), eq(movieCredits.roleProperty, "P57"), ne(movieCredits.rank, "deprecated")))
+        .innerJoin(moviePeople, eq(moviePeople.id, movieCredits.personId))
+        .where(and(publicMovie(), inArray(movies.slug, slugs), named(moviePeople.name)))
+        .orderBy(movies.slug, sql`(${movieCredits.rank} = 'preferred') desc`, asc(moviePeople.name), asc(movieCredits.statementId)),
+      db.select({ slug: movies.slug, name: movieGenres.name, genreSlug: movieGenres.slug }).from(movies)
+        .innerJoin(movieGenreLinks, eq(movieGenreLinks.movieId, movies.id))
+        .innerJoin(movieGenres, eq(movieGenres.id, movieGenreLinks.genreId))
+        .where(and(publicMovie(), inArray(movies.slug, slugs), named(movieGenres.name)))
+        .orderBy(movies.slug, asc(movieGenres.name), asc(movieGenres.slug)),
+    ]);
+    const extras: Record<string, MovieListCardExtras> = {};
+    const entry = (slug: string) => (extras[slug] ??= { directors: [], genres: [] });
+    for (const row of directorRows) {
+      const name = row.name!.trim();
+      const { directors } = entry(row.slug);
+      // A person credited by several statements counts once; cards show at most two directors.
+      if (directors.length < 2 && !directors.includes(name)) directors.push(name);
+    }
+    for (const row of genreRows) entry(row.slug).genres.push({ name: row.name!.trim(), slug: row.genreSlug });
+    return extras;
   }
   async findPublicPersonHeader(wikidataId: string) {
     const [person] = await this.dbProvider.client.select({ id: moviePeople.id, wikidataId: moviePeople.wikidataId, name: moviePeople.name })

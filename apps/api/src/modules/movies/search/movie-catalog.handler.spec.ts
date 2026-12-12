@@ -25,7 +25,7 @@ let repo: Record<keyof IMoviesRepository, any>;
 let stateRepo: Record<keyof IMovieSearchStateRepository, any>;
 let reader: Record<keyof IMovieSearchReader, any>;
 let service: MovieCatalogService;
-const list = (query = {}) => new ListMoviesHandler(service).handle({ query } as any);
+const list = (query = {}) => new ListMoviesHandler(service, repo).handle({ query } as any);
 const person = () => new GetMoviePersonHandler(service).handle({ params: { wikidataId: "Q25191" } } as any);
 beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(new Date("2026-11-07T12:00:00Z"));
@@ -34,6 +34,7 @@ beforeEach(() => {
   } as unknown as Record<keyof IMoviesRepository, any>;
   stateRepo = { state: vi.fn().mockResolvedValue(state) };
   repo.hydrateCatalogPage = vi.fn().mockResolvedValue({ items: [storedCard], state });
+  repo.findListCardExtras = vi.fn().mockResolvedValue({ [storedCard.slug]: { directors: ["Christopher Nolan"], genres: [{ name: "science fiction film", slug: "genre-q471839" }] } });
   reader = { search: vi.fn().mockResolvedValue({ ids: [id], total: 22 }) };
   service = new MovieCatalogService(repo, stateRepo, reader);
 });
@@ -43,7 +44,8 @@ describe("movie catalog handlers using the movie index", () => {
   it("uses Meilisearch for browse and typed search and suppresses poster fields on cards", async () => {
     const browse = await list();
     expect(reader.search).toHaveBeenCalledWith({ page: 1, limit: 21, collection: state.activeCollection, fresh: true });
-    expect(browse.items).toEqual([card]);
+    expect(browse.items).toEqual([{ ...card, directors: ["Christopher Nolan"], genres: [{ name: "science fiction film", slug: "genre-q471839" }] }]);
+    expect(repo.findListCardExtras).toHaveBeenCalledWith([storedCard.slug]);
     expect(JSON.stringify(browse.items)).not.toContain("wikimedia.org");
     expect(browse.total).toBe(22); expect(browse.totalPages).toBe(2);
     expect(browse.ranking.mode).toBe("combined_popularity");
@@ -64,6 +66,13 @@ describe("movie catalog handlers using the movie index", () => {
     result instanceof Error ? reader.search.mockRejectedValue(result) : reader.search.mockResolvedValue(result);
     expect((await list({ q: "film" })).total).toBe(91);
     expect(repo.listPublic).toHaveBeenCalledWith({ page: 1, limit: 21, q: "film" });
+  });
+  it("adds directors and genres to SQL fallback cards the same way as indexed cards", async () => {
+    stateRepo.state.mockResolvedValue(null);
+    repo.listPublic.mockResolvedValue({ ...fallback, items: [card] });
+    expect((await list()).items).toEqual([{ ...card, directors: ["Christopher Nolan"], genres: [{ name: "science fiction film", slug: "genre-q471839" }] }]);
+    expect(repo.findListCardExtras).toHaveBeenCalledTimes(1);
+    expect(repo.findListCardExtras).toHaveBeenCalledWith([card.slug]);
   });
   it("falls back if search metadata cannot be read", async () => {
     stateRepo.state.mockRejectedValue(new Error("index state unavailable"));

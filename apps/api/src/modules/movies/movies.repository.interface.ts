@@ -1,5 +1,5 @@
 import type { MovieRanking } from "./popularity/popularity.types";
-import type { MovieCard } from "./list/list.schema";
+import type { MovieCard, MovieGenre } from "./list/list.schema";
 import type { MovieDetail } from "./detail/detail.schema";
 import type { EntityLabels, NormalizedMovie } from "./import/movie-source.types";
 import type { MoviePersonFilm } from "./people/detail/detail.schema";
@@ -39,4 +39,8 @@ export interface IMoviesRepository {
   hydratePublicPeople(ids: string[]): Promise<MoviePersonSummary[]>;
   /** One non-deprecated director name per public film slug, preferred rank first. */
   findDirectorNames(slugs: string[]): Promise<Record<string, string>>;
+  /** List-card extras per public film slug, in two batched queries: up to two distinct director names
+   * (preferred rank first, then name) and named genres by name. Slugs without any are omitted. */
+  findListCardExtras(slugs: string[]): Promise<Record<string, MovieListCardExtras>>;
 }
+export type MovieListCardExtras = { directors: string[]; genres: MovieGenre[] };
