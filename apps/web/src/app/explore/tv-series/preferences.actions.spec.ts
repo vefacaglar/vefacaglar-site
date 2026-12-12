@@ -64,6 +64,15 @@ describe("private TV preferences actions", () => {
     expect((await setTvPersonalRating(1, 9, 1)).error).toBe("Puanın başka bir sekmede değişti. Taslağın korundu. Tekrar kaydetmeden önce kayıtlı değere göz at.");
     expect((await setTvPersonalNote(1, "x".repeat(2001), 0)).error).toContain("2.000");
   });
+  it("uses list wording for saved conflicts and keeps the latest state", async () => {
+    vi.mocked(getActiveLanguage).mockResolvedValue("en");
+    vi.mocked(httpClient.put).mockResolvedValue(new Response("{}", { status: 409 }));
+    vi.mocked(httpClient.get).mockResolvedValue(Response.json(preferences));
+    const result = await setTvSaved(1, false, 0);
+    expect(result.error).toBe("Your list changed in another tab. The button now shows the current state.");
+    expect(result.conflict).toBe(true);
+    expect(result.preferences).toEqual(preferences);
+  });
   it("validates ratings and note limits before sending", async () => {
     expect((await setTvPersonalRating(1, 0, 0)).error).toContain("1 to 10");
     expect((await setTvPersonalNote(1, "x".repeat(2001), 0)).error).toContain("2,000");

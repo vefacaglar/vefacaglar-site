@@ -20,7 +20,7 @@ export default function ProfileTabs({ basePath, gameCount, movieCount, tvCount }
     { key: "overview", path: basePath, label: dict.profile_overview },
     { key: "games", path: `${basePath}/games`, label: dict.games, count: gameCount },
     { key: "movies", path: `${basePath}/movies`, label: dict.movies, count: movieCount },
-    { key: "tv-series", path: `${basePath}/tv-series`, label: "TV series", count: tvCount },
+    { key: "tv-series", path: `${basePath}/tv-series`, label: dict["tv-series"], count: tvCount },
   ];
 
   const isActive = (tab: Tab) => {

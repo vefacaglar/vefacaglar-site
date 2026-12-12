@@ -6,7 +6,7 @@ import { getActiveLanguage } from "../../../lib/lang";
 import { getDictionary } from "../../../dictionaries";
 import type { TvPreferences } from "../../../lib/tvPreferences";
 export type TvPreferenceActionResult = { preferences?: TvPreferences; error?: string; conflict?: boolean };
-const FIELD_KEYS = { rating: "tv_err_field_rating", note: "tv_err_field_note", saved: "tv_err_field_saved" } as const;
+const FIELD_KEYS = { rating: "tv_err_field_rating", note: "tv_err_field_note" } as const;
 async function send(id: number, field: "rating" | "note" | "saved", value: number | string | boolean | null, expectedVersion: number): Promise<TvPreferenceActionResult> {
   const dict = getDictionary(await getActiveLanguage());
   if (!Number.isInteger(id) || id < 1 || id > 2147483647) return { error: dict.tv_err_unavailable };
@@ -23,6 +23,10 @@ async function send(id: number, field: "rating" | "note" | "saved", value: numbe
     }
     if (response.status === 409) {
       const latest = await httpClient.get(`/api/tv-series/${id}/preferences`, { headers, cache: "no-store" });
+      if (field === "saved") {
+        if (!latest.ok) return { error: dict.tv_err_conflict_list_reload_failed };
+        return { error: dict.tv_err_conflict_list, conflict: true, preferences: await latest.json() as TvPreferences };
+      }
       if (!latest.ok) return { error: dict.tv_err_conflict_reload_failed.replace("{field}", dict[FIELD_KEYS[field]]) };
       return { error: dict.tv_err_conflict.replace("{field}", dict[FIELD_KEYS[field]]),
         conflict: true, preferences: await latest.json() as TvPreferences };

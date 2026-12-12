@@ -212,29 +212,29 @@ export default async function ProfileOverview(props: OverviewProps) {
       </section>
       <section className={styles.section}>
         <div className={styles.sectionHead}>
-          <h2 className={styles.sectionTitle}>TV series</h2>
+          <h2 className={styles.sectionTitle}>{dict["tv-series"]}</h2>
           {tvLibrary && tvLibrary.summary.seriesCount > 0 && (
             <Link href={localizeHref(profilePath(user.username, "tv-series"), lang)} className={styles.sectionLink}>
-              View all TV series
+              {dict.tv_profile_view_all}
             </Link>
           )}
         </div>
-        {!tvLibrary ? <p className={styles.muted}>The TV series library is temporarily unavailable.</p> : <>
+        {!tvLibrary ? <p className={styles.muted}>{dict.tv_profile_unavailable}</p> : <>
           <dl className={styles.stats}>
-            <div className={styles.stat}><dt className={styles.statLabel}>TV series</dt><dd className={styles.statValue}>{tvLibrary.summary.seriesCount}</dd></div>
-            <div className={styles.stat}><dt className={styles.statLabel}>Saved</dt><dd className={styles.statValue}>{tvLibrary.summary.savedSeriesCount}</dd></div>
-            <div className={styles.stat}><dt className={styles.statLabel}>Rated</dt><dd className={styles.statValue}>{tvLibrary.summary.ratedSeriesCount}</dd></div>
-            <div className={styles.stat}><dt className={styles.statLabel}>Average rating</dt><dd className={styles.statValue}>{tvLibrary.summary.averageRating ?? "—"}{tvLibrary.summary.averageRating !== null && <span className={styles.statUnit}>/10</span>}</dd></div>
+            <div className={styles.stat}><dt className={styles.statLabel}>{dict["tv-series"]}</dt><dd className={styles.statValue}>{tvLibrary.summary.seriesCount}</dd></div>
+            <div className={styles.stat}><dt className={styles.statLabel}>{dict.tv_profile_on_list}</dt><dd className={styles.statValue}>{tvLibrary.summary.savedSeriesCount}</dd></div>
+            <div className={styles.stat}><dt className={styles.statLabel}>{dict.tv_profile_rated}</dt><dd className={styles.statValue}>{tvLibrary.summary.ratedSeriesCount}</dd></div>
+            <div className={styles.stat}><dt className={styles.statLabel}>{dict.movie_average_rating}</dt><dd className={styles.statValue}>{tvLibrary.summary.averageRating ?? "—"}{tvLibrary.summary.averageRating !== null && <span className={styles.statUnit}>/10</span>}</dd></div>
           </dl>
-          {tvLibrary.series.length === 0 ? <p className={styles.muted}>Saved and rated TV series will appear here.</p> : (
+          {tvLibrary.series.length === 0 ? <p className={styles.muted}>{dict.tv_profile_empty_hint}</p> : (
             <ul className={styles.movieShelf}>
               {tvLibrary.series.slice(0, 6).map((series) => (
                 <li key={series.id} className={styles.movieShelfItem}>
                   <Link href={localizeHref(`/explore/tv-series/${series.id}`, lang)} className={styles.movieShelfCard}>
                     <span className={styles.movieShelfTitle}>{series.title}</span>
                     <span className={styles.movieShelfMeta}>
-                      <span className={series.rating !== null ? styles.movieShelfRating : undefined}>{series.rating === null ? "Not rated" : `${series.rating}/10`}</span>
-                      {series.saved && <span>Saved</span>}
+                      <span className={series.rating !== null ? styles.movieShelfRating : undefined}>{series.rating === null ? dict.movie_not_rated : `${series.rating}/10`}</span>
+                      {series.saved && <span>{dict.tv_profile_on_list}</span>}
                       {tvSeriesYears(series) && <span className={styles.movieShelfYear}>{tvSeriesYears(series)}</span>}
                     </span>
                   </Link>

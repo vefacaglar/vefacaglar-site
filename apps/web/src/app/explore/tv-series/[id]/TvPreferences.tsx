@@ -16,7 +16,6 @@ export default function TvPreferences({ seriesId, initial }: { seriesId: number;
   const preferencesRef = useRef(initial);
   const savedRating = { value: preferences.rating, version: preferences.ratingVersion };
   const savedNote = { value: preferences.note, version: preferences.noteVersion };
-  const [saved, setSaved] = useState(initial.saved);
   const [rating, setRating] = useState<number | null>(initial.rating);
   const [note, setNote] = useState(initial.note ?? "");
   const [ratingPending, setRatingPending] = useState(false);
@@ -40,18 +39,17 @@ export default function TvPreferences({ seriesId, initial }: { seriesId: number;
     return merged;
   }
 
-  async function saveSeries() {
+  async function toggleList() {
     if (savedBusy.current) return;
     savedBusy.current = true;
     setSavedPending(true);
     setSavedError(null);
     setSavedMessage(null);
     try {
-      const result = await setTvSaved(seriesId, saved, preferences.savedVersion);
+      const result = await setTvSaved(seriesId, !preferences.saved, preferences.savedVersion);
       const merged = result.preferences ? mergeSaved(result.preferences) : null;
       if (result.error) setSavedError(result.error);
       else if (merged) {
-        setSaved(merged.saved);
         setSavedMessage(merged.saved ? dict.tv_pref_saved_yes : dict.tv_pref_saved_no);
       }
     } catch { setSavedError(dict.tv_pref_saved_unconfirmed); }
@@ -96,18 +94,13 @@ export default function TvPreferences({ seriesId, initial }: { seriesId: number;
 
   return <section className={styles.preferences} aria-labelledby={`${ratingId}-title`}>
     <h2 id={`${ratingId}-title`}>{dict.tv_your_series}</h2>
-    <form className={styles.savedForm} onSubmit={(event) => { event.preventDefault(); void saveSeries(); }}>
-      <div className={styles.heading}>
-        <label className={styles.saveChoice}>
-          <input type="checkbox" checked={saved} disabled={savedPending} onChange={(event) => { setSaved(event.target.checked); setSavedMessage(null); }} />
-          {dict.tv_pref_save_library}
-        </label>
-        <span className={styles.saved}>{preferences.saved ? dict.tv_pref_saved : dict.tv_pref_not_saved}</span>
-      </div>
-      <button type="submit" className="btnGhost" disabled={savedPending || saved === preferences.saved}>{savedPending ? dict.tv_pref_saving : dict.tv_pref_save_changes}</button>
+    <div className={styles.listAction}>
+      <button type="button" className={preferences.saved ? "btnGhost" : "btnAccent"} disabled={savedPending} onClick={() => void toggleList()}>
+        {savedPending ? dict.tv_pref_saving : preferences.saved ? dict.tv_pref_remove_from_list : dict.tv_pref_add_to_list}
+      </button>
       {savedError && <p className={styles.error} role="alert">{savedError}</p>}
       <p className={styles.status} role="status">{savedMessage || (savedPending ? dict.tv_pref_saving : "")}</p>
-    </form>
+    </div>
     <form className={styles.ratingForm} onSubmit={(event) => { event.preventDefault(); void saveRating(rating); }}>
       <div className={styles.heading}>
         <span id={`${ratingId}-label`}>{dict.tv_pref_your_rating}</span>
