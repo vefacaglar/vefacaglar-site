@@ -1,15 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
+vi.mock("../../../lib/lang", () => ({ getActiveLanguage: vi.fn(async () => "en") }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("../../../lib/httpClient", () => ({ httpClient: { put: vi.fn(), get: vi.fn() } }));
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
+import { getActiveLanguage } from "../../../lib/lang";
 import { httpClient } from "../../../lib/httpClient";
 import { setTvPersonalNote, setTvPersonalRating, setTvSaved } from "./preferences.actions";
 const preferences = { rating: 8, note: "Note", saved: true, ratingVersion: 3, noteVersion: 2, savedVersion: 1 };
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(cookies).mockResolvedValue({ get: () => ({ value: "owner-token" }) } as never);
+  vi.mocked(getActiveLanguage).mockResolvedValue("en");
 });
 describe("private TV preferences actions", () => {
   it.each([true, false])("sends the desired saved state %s and refreshes profile data", async (saved) => {
@@ -53,6 +56,13 @@ describe("private TV preferences actions", () => {
   it("keeps drafts retryable through network failure", async () => {
     vi.mocked(httpClient.put).mockRejectedValue(new Error("offline"));
     expect((await setTvPersonalNote(1, "Draft", 2)).error).toContain("draft is preserved");
+  });
+  it("localizes errors and names the conflicting field", async () => {
+    vi.mocked(getActiveLanguage).mockResolvedValue("tr");
+    vi.mocked(httpClient.put).mockResolvedValue(new Response("{}", { status: 409 }));
+    vi.mocked(httpClient.get).mockResolvedValue(Response.json(preferences));
+    expect((await setTvPersonalRating(1, 9, 1)).error).toBe("Puanın başka bir sekmede değişti. Taslağın korundu. Tekrar kaydetmeden önce kayıtlı değere göz at.");
+    expect((await setTvPersonalNote(1, "x".repeat(2001), 0)).error).toContain("2.000");
   });
   it("validates ratings and note limits before sending", async () => {
     expect((await setTvPersonalRating(1, 0, 0)).error).toContain("1 to 10");

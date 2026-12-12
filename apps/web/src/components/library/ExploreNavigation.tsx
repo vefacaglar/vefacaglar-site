@@ -5,8 +5,9 @@ import { usePathname } from "next/navigation";
 import { localizeHref } from "../../lib/localizeHref";
 import styles from "./LibraryShell.module.css";
 
-export default function ExploreNavigation({ lang, labels }: {
+export default function ExploreNavigation({ lang, labels, sectionsLabel }: {
   lang: string;
+  sectionsLabel: string;
   labels: { games: string; movies: string; "tv-series": string };
 }) {
   const pathname = usePathname() || "/explore";
@@ -16,7 +17,7 @@ export default function ExploreNavigation({ lang, labels }: {
     active: pathname === `/explore/${section}` || pathname.startsWith(`/explore/${section}/`),
   }));
 
-  return <nav className={styles.tabs} aria-label="Explore sections">
+  return <nav className={styles.tabs} aria-label={sectionsLabel}>
     {tabs.map((tab) => <Link key={tab.href} href={localizeHref(tab.href, lang)}
       className={tab.active ? `${styles.tab} ${styles.tabActive}` : styles.tab}
       aria-current={tab.active ? "page" : undefined}>{tab.label}</Link>)}

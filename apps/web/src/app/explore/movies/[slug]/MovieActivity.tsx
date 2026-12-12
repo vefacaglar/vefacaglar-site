@@ -21,6 +21,7 @@ type WatchEditor = { id: string | null; watchedOn: string; comment: string; isPu
 export default function MovieActivity({ slug, activity, userId, isProfilePublic, communityPage }: { slug: string; activity: Activity; userId: string | null; isProfilePublic: boolean; communityPage?: string }) {
   const router = useRouter(), locale = useLocale();
   const labels = movieActivityLabels[locale];
+  const formatCount = (value: number, lang: string) => new Intl.NumberFormat(lang === "tr" ? "tr-TR" : "en-US").format(value);
   const ratingId = useId(), dialogTitleId = useId(), dateId = useId(), commentId = useId();
   const [rating, setRating] = useState(activity.rating === null ? "" : String(activity.rating));
   const [editor, setEditor] = useState<WatchEditor | null>(null);
@@ -200,7 +201,7 @@ export default function MovieActivity({ slug, activity, userId, isProfilePublic,
         <div className={styles.field}>
           <label htmlFor={commentId}>{labels.comment} <span className={styles.optional}>{labels.optional}</span></label>
           <textarea id={commentId} className={styles.input} rows={4} maxLength={2000} value={editor.comment} disabled={pending || locked} aria-describedby={`${commentId}-hint`} placeholder={labels.commentPlaceholder} onChange={(event) => setEditor({ ...editor, comment: event.target.value })} />
-          <div className={styles.commentHelp} id={`${commentId}-hint`}><span>{editor.isPublic ? labels.commentPublic : labels.commentPrivate}</span><span>{editor.comment.length}/2,000</span></div>
+          <div className={styles.commentHelp} id={`${commentId}-hint`}><span>{editor.isPublic ? labels.commentPublic : labels.commentPrivate}</span><span>{formatCount(editor.comment.length, locale)}/{formatCount(2000, locale)}</span></div>
         </div>
         <label className={styles.shareChoice}>
           <input type="checkbox" checked={editor.isPublic} disabled={pending || locked || (!isProfilePublic && !editor.isPublic)} onChange={(event) => setEditor({ ...editor, isPublic: event.target.checked })} />

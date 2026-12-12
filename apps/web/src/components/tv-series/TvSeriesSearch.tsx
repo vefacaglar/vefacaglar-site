@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, useTransition, type KeyboardEvent } from "react";
 import { useLocale } from "../LocaleProvider";
+import { getDictionary } from "../../dictionaries";
 import { localizeHref } from "../../lib/localizeHref";
 import { parseTvSuggestions, type TvSearchOption } from "../../lib/tvSearch";
 import { useDebounced } from "../../hooks/useDebounced";
@@ -16,6 +17,7 @@ type Suggestion = TvSearchOption;
 export default function TvSeriesSearch({ initialQuery = "" }: { initialQuery?: string }) {
   const router = useRouter();
   const locale = useLocale();
+  const dict = getDictionary(locale);
   const listboxId = useId();
   const [value, setValue] = useState(initialQuery);
   const [isPending, startTransition] = useTransition();
@@ -39,13 +41,13 @@ export default function TvSeriesSearch({ initialQuery = "" }: { initialQuery?: s
       .then((response) => response.ok ? response.json() : { items: [] })
       .then((data) => {
         if (controller.signal.aborted) return;
-        const items = parseTvSuggestions(data);
+        const items = parseTvSuggestions(data, locale);
         setResult({ term, items });
         setActive(-1);
       })
       .catch(() => { if (!controller.signal.aborted) setResult({ term, items: [] }); });
     return () => controller.abort();
-  }, [term]);
+  }, [term, locale]);
 
   const currentTerm = movieSuggestTerm(value);
   const options = result && currentTerm && result.term === currentTerm ? result.items : [];
@@ -81,9 +83,9 @@ export default function TvSeriesSearch({ initialQuery = "" }: { initialQuery?: s
     <svg className={searchStyles.searchIcon} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5L21 21" /></svg>
     <input className={searchStyles.searchInput} type="search" name="q" role="combobox" aria-autocomplete="list" aria-expanded={open} aria-controls={listboxId}
       aria-activedescendant={activeOption ? optionId(active) : undefined} value={value} onChange={(event) => { setValue(event.target.value); setExpanded(true); setActive(-1); }}
-      onFocus={() => setExpanded(true)} onBlur={close} onKeyDown={onKeyDown} placeholder="Search TV series or people" aria-label="Search TV series or people" maxLength={MOVIE_SEARCH_MAX_LENGTH} autoComplete="off" spellCheck={false} />
-    {value.length > 0 && <button type="button" className={`btnGhost ${searchStyles.searchClear}`} onClick={() => { setValue(""); close(); }} aria-label="Clear search">×</button>}
-    <div id={listboxId} role="listbox" aria-label="TV series and people suggestions" className={styles.listbox} hidden={!open} onMouseDown={(event) => event.preventDefault()}>
+      onFocus={() => setExpanded(true)} onBlur={close} onKeyDown={onKeyDown} placeholder={dict.tv_search_placeholder} aria-label={dict.tv_search_placeholder} maxLength={MOVIE_SEARCH_MAX_LENGTH} autoComplete="off" spellCheck={false} />
+    {value.length > 0 && <button type="button" className={`btnGhost ${searchStyles.searchClear}`} onClick={() => { setValue(""); close(); }} aria-label={dict.tv_search_clear}>×</button>}
+    <div id={listboxId} role="listbox" aria-label={dict.tv_search_suggestions} className={styles.listbox} hidden={!open} onMouseDown={(event) => event.preventDefault()}>
       {open && options.map((option, index) => <div key={option.key} id={optionId(index)} role="option" aria-selected={index === active} className={styles.option}
         data-active={index === active ? "" : undefined} onMouseEnter={() => setActive(index)} onClick={() => go(option)}>
         <span className={styles.optionLabel}>{option.title}</span>

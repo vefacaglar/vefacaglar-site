@@ -1,11 +1,15 @@
 "use client";
 import { useId, useRef, useState } from "react";
+import { useLocale } from "../../../../components/LocaleProvider";
+import { getDictionary } from "../../../../dictionaries";
 import type { TvPreferences as Preferences } from "../../../../lib/tvPreferences";
 import { mergeTvPreferences } from "../../../../lib/mergeTvPreferences";
 import { setTvPersonalNote, setTvPersonalRating, setTvSaved } from "../preferences.actions";
 import styles from "./TvPreferences.module.css";
 
 export default function TvPreferences({ seriesId, initial }: { seriesId: number; initial: Preferences }) {
+  const locale = useLocale();
+  const dict = getDictionary(locale);
   const ratingId = useId();
   const noteId = useId();
   const [preferences, setPreferences] = useState(initial);
@@ -48,9 +52,9 @@ export default function TvPreferences({ seriesId, initial }: { seriesId: number;
       if (result.error) setSavedError(result.error);
       else if (merged) {
         setSaved(merged.saved);
-        setSavedMessage(merged.saved ? "TV series saved." : "TV series removed from saved.");
+        setSavedMessage(merged.saved ? dict.tv_pref_saved_yes : dict.tv_pref_saved_no);
       }
-    } catch { setSavedError("Your saved status could not be confirmed. Try saving again."); }
+    } catch { setSavedError(dict.tv_pref_saved_unconfirmed); }
     finally { savedBusy.current = false; setSavedPending(false); }
   }
 
@@ -66,9 +70,9 @@ export default function TvPreferences({ seriesId, initial }: { seriesId: number;
       if (result.error) setRatingError(result.error);
       else if (merged) {
         setRating(merged.rating);
-        setRatingMessage(value === null ? "Rating cleared." : "Rating saved.");
+        setRatingMessage(value === null ? dict.tv_pref_rating_cleared : dict.tv_pref_rating_saved);
       }
-    } catch { setRatingError("Your rating could not be confirmed. Try saving again."); }
+    } catch { setRatingError(dict.tv_pref_rating_unconfirmed); }
     finally { ratingBusy.current = false; setRatingPending(false); }
   }
   async function saveNote(value: string | null) {
@@ -84,58 +88,58 @@ export default function TvPreferences({ seriesId, initial }: { seriesId: number;
       if (result.error) setNoteError(result.error);
       else if (merged) {
         setNote(merged.note ?? "");
-        setNoteMessage(merged.note === null ? "Note cleared." : "Note saved.");
+        setNoteMessage(merged.note === null ? dict.tv_pref_note_cleared : dict.tv_pref_note_saved);
       }
-    } catch { setNoteError("Your note could not be confirmed. Your draft is preserved. Try saving again."); }
+    } catch { setNoteError(dict.tv_pref_note_unconfirmed); }
     finally { noteBusy.current = false; setNotePending(false); }
   }
 
   return <section className={styles.preferences} aria-labelledby={`${ratingId}-title`}>
-    <h2 id={`${ratingId}-title`}>Your TV series</h2>
+    <h2 id={`${ratingId}-title`}>{dict.tv_your_series}</h2>
     <form className={styles.savedForm} onSubmit={(event) => { event.preventDefault(); void saveSeries(); }}>
       <div className={styles.heading}>
         <label className={styles.saveChoice}>
           <input type="checkbox" checked={saved} disabled={savedPending} onChange={(event) => { setSaved(event.target.checked); setSavedMessage(null); }} />
-          Save to your library
+          {dict.tv_pref_save_library}
         </label>
-        <span className={styles.saved}>{preferences.saved ? "Saved" : "Not saved"}</span>
+        <span className={styles.saved}>{preferences.saved ? dict.tv_pref_saved : dict.tv_pref_not_saved}</span>
       </div>
-      <button type="submit" className="btnGhost" disabled={savedPending || saved === preferences.saved}>{savedPending ? "Saving…" : "Save changes"}</button>
+      <button type="submit" className="btnGhost" disabled={savedPending || saved === preferences.saved}>{savedPending ? dict.tv_pref_saving : dict.tv_pref_save_changes}</button>
       {savedError && <p className={styles.error} role="alert">{savedError}</p>}
-      <p className={styles.status} role="status">{savedMessage || (savedPending ? "Saving…" : "")}</p>
+      <p className={styles.status} role="status">{savedMessage || (savedPending ? dict.tv_pref_saving : "")}</p>
     </form>
     <form className={styles.ratingForm} onSubmit={(event) => { event.preventDefault(); void saveRating(rating); }}>
       <div className={styles.heading}>
-        <span id={`${ratingId}-label`}>Your rating</span>
-        <span className={styles.saved}>{savedRating.value === null ? "Not rated" : `Saved ${savedRating.value} / 10`}</span>
+        <span id={`${ratingId}-label`}>{dict.tv_pref_your_rating}</span>
+        <span className={styles.saved}>{savedRating.value === null ? dict.tv_pref_not_rated : dict.tv_pref_saved_rating.replace("{value}", String(savedRating.value))}</span>
       </div>
       <fieldset className={styles.ratingChoices} disabled={ratingPending}>
-        <legend className={styles.srOnly}>Your rating out of 10</legend>
+        <legend className={styles.srOnly}>{dict.tv_pref_rating_legend}</legend>
         {Array.from({ length: 10 }, (_, index) => index + 1).map((value) => <label className={styles.ratingOption} key={value}>
           <input className={styles.ratingInput} type="radio" name={ratingId} value={value} checked={rating === value}
-            onChange={() => { setRating(value); setRatingMessage(null); }} aria-label={`${value} out of 10`} />
+            onChange={() => { setRating(value); setRatingMessage(null); }} aria-label={dict.tv_pref_rating_option.replace("{value}", String(value))} />
           <span className={styles.ratingBox}>{value}</span>
         </label>)}
       </fieldset>
       <div className={styles.actions}>
-        <button type="submit" className="btnAccent" disabled={ratingPending || rating === savedRating.value}>{ratingPending ? "Saving…" : "Save rating"}</button>
-        {savedRating.value !== null && <button type="button" className="btnGhost" disabled={ratingPending} onClick={() => { setRating(null); void saveRating(null); }}>Clear rating</button>}
+        <button type="submit" className="btnAccent" disabled={ratingPending || rating === savedRating.value}>{ratingPending ? dict.tv_pref_saving : dict.tv_pref_save_rating}</button>
+        {savedRating.value !== null && <button type="button" className="btnGhost" disabled={ratingPending} onClick={() => { setRating(null); void saveRating(null); }}>{dict.tv_pref_clear_rating}</button>}
       </div>
       {ratingError && <p className={styles.error} role="alert">{ratingError}</p>}
-      <p className={styles.status} role="status">{ratingMessage || (ratingPending ? "Saving rating…" : "")}</p>
+      <p className={styles.status} role="status">{ratingMessage || (ratingPending ? dict.tv_pref_saving_rating : "")}</p>
     </form>
     <form className={styles.noteForm} onSubmit={(event) => { event.preventDefault(); void saveNote(note); }}>
-      <div className={styles.heading}><label htmlFor={noteId}>Personal note</label><span className={styles.saved}>Only you can see this</span></div>
+      <div className={styles.heading}><label htmlFor={noteId}>{dict.tv_pref_note}</label><span className={styles.saved}>{dict.tv_pref_private}</span></div>
       <textarea id={noteId} value={note} onChange={(event) => { setNote(event.target.value); setNoteMessage(null); }}
         maxLength={2000} rows={5} disabled={notePending} className={styles.note} aria-describedby={`${noteId}-hint`} />
-      <p id={`${noteId}-hint`} className={styles.counter}>{note.length.toLocaleString("en-GB")} / 2,000</p>
-      {noteConflict && <div className={styles.conflict}><span>Currently saved note</span><p>{savedNote.value || "No saved note."}</p></div>}
+      <p id={`${noteId}-hint`} className={styles.counter}>{note.length.toLocaleString(locale === "tr" ? "tr-TR" : "en-GB")} / {(2000).toLocaleString(locale === "tr" ? "tr-TR" : "en-GB")}</p>
+      {noteConflict && <div className={styles.conflict}><span>{dict.tv_pref_current_note}</span><p>{savedNote.value || dict.tv_pref_no_note}</p></div>}
       <div className={styles.actions}>
-        <button type="submit" className="btnAccent" disabled={notePending || (note.trim() || null) === savedNote.value}>{notePending ? "Saving…" : "Save note"}</button>
-        {savedNote.value !== null && <button type="button" className="btnGhost" disabled={notePending} onClick={() => void saveNote(null)}>Clear note</button>}
+        <button type="submit" className="btnAccent" disabled={notePending || (note.trim() || null) === savedNote.value}>{notePending ? dict.tv_pref_saving : dict.tv_pref_save_note}</button>
+        {savedNote.value !== null && <button type="button" className="btnGhost" disabled={notePending} onClick={() => void saveNote(null)}>{dict.tv_pref_clear_note}</button>}
       </div>
       {noteError && <p className={styles.error} role="alert">{noteError}</p>}
-      <p className={styles.status} role="status">{noteMessage || (notePending ? "Saving note…" : "")}</p>
+      <p className={styles.status} role="status">{noteMessage || (notePending ? dict.tv_pref_saving_note : "")}</p>
     </form>
   </section>;
 }

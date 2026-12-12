@@ -3,6 +3,7 @@ import { unstable_rethrow } from "next/navigation";
 import styles from "./movies.module.css";
 import { getDictionary } from "../../../dictionaries";
 import { getActiveLanguage } from "../../../lib/lang";
+import { localizeHref } from "../../../lib/localizeHref";
 import { localizedAlternates } from "../../../lib/seo";
 import { libraryMetadata } from "../../../lib/librarySeo";
 import { MOVIE_SUGGESTION_GROUPS, getMovieAudienceSources, getMovieRankingNotice, getPublicMovies, searchMoviePeople } from "../../../lib/movies";
@@ -45,8 +46,8 @@ export default async function Movies({ searchParams }: {
     query && page === 1 ? matchingPeople(query) : Promise.resolve({ people: [], order: MOVIE_SUGGESTION_GROUPS }),
   ]);
   const { people } = matches;
-  const audienceSources = !query ? getMovieAudienceSources(data?.ranking) : [];
-  const rankingNotice = !query ? getMovieRankingNotice(data?.ranking) : null;
+  const audienceSources = !query ? getMovieAudienceSources(data?.ranking, lang) : [];
+  const rankingNotice = !query ? getMovieRankingNotice(data?.ranking, lang) : null;
   const peopleSection = people.length > 0 && (
     <section key="people" className={styles.section} aria-labelledby="movie-search-people">
       <h2 id="movie-search-people" className={styles.sectionTitle}>{dict.movies_search_people}</h2>
@@ -68,13 +69,13 @@ export default async function Movies({ searchParams }: {
       </LibraryMasthead>
       {matches.order.map((group) => group === "people" ? peopleSection : titlesSection)}
       {audienceSources.length > 0 && <p className={styles.ranking}>
-        {data?.ranking.mode === "combined_popularity" ? "Current popularity" : "Current audience interest"}
+        {data?.ranking.mode === "combined_popularity" ? dict.movie_current_popularity : dict.movie_current_audience_interest}
         {audienceSources.map((source) => <span key={source.provider}> · <a href={source.href}>{source.label}</a> {source.window}</span>)}
-        {" · "}<Link href="/credits">Data credits</Link>
+        {" · "}<Link href={localizeHref("/credits", lang)}>{dict.movie_data_credits}</Link>
       </p>}
       {!query && data && !audienceSources.length && (rankingNotice || data.ranking.mode === "recognition") && <p className={styles.ranking}>
-        {rankingNotice ? <>{data.ranking.windowDays === 3 ? "Recent Wikipedia interest (3 days)" : "Wikipedia interest"} · {rankingNotice.date}. <a href={rankingNotice.sourceUrl}>Source</a></>
-          : "Ordered by Wikipedia language coverage."}
+        {rankingNotice ? <>{data.ranking.windowDays === 3 ? dict.movie_recent_wikipedia_interest : dict.movie_wikipedia_interest} · {rankingNotice.date}. <a href={rankingNotice.sourceUrl}>{dict.movie_source_label}</a></>
+          : dict.movie_ordered_by_coverage}
       </p>}
     </div>
   );

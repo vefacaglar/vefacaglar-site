@@ -1,5 +1,7 @@
 import { cache } from "react";
 import { httpClient } from "./httpClient";
+import { getDictionary } from "../dictionaries";
+import { personRoleLabel } from "./personRoles";
 export type PersonCredit = {
   title: string; releaseYear: number | null; roles: string[];
   characters: string[]; voice: boolean; self: boolean;
@@ -27,11 +29,11 @@ export function personHref(id: string): string { return `/explore/people/${encod
 export function personCreditHref(credit: PersonCredit): string {
   return credit.kind === "film" ? `/explore/movies/${encodeURIComponent(credit.slug)}` : `/explore/tv-series/${credit.id}`;
 }
-export function personCreditRoles(credit: PersonCredit): string {
-  const labels = { cast: "Cast", director: "Director", producer: "Producer", writer: "Writer", executive_producer: "Executive producer" };
-  const roles = credit.roles.filter((role) => role !== "cast" || credit.characters.length === 0).map((role) => labels[role as keyof typeof labels] ?? role);
+export function personCreditRoles(credit: PersonCredit, lang = "en"): string {
+  const dict = getDictionary(lang);
+  const roles = credit.roles.filter((role) => role !== "cast" || credit.characters.length === 0).map((role) => personRoleLabel(role, lang));
   return [...roles, credit.characters.length ? credit.characters.join(", ") : null,
-    credit.voice ? "Voice" : null, credit.self ? "Self" : null].filter(Boolean).join(" · ");
+    credit.voice ? dict.person_voice : null, credit.self ? dict.person_self : null].filter(Boolean).join(" · ");
 }
 
 export interface TvPersonSummary { id: string; name: string; roles: string[] }

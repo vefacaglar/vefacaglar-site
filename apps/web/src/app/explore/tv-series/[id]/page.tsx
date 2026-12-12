@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound, unstable_rethrow } from "next/navigation";
-import { getTvSeries, tvSeriesId, tvSeriesYears, tvSeasonName, tvCount, tvDate, tvRating } from "../../../../lib/tvSeries";
+import { getTvSeries, tvSeriesId, tvSeriesYears, tvSeasonName, tvCount, tvDate, tvRating, tvStatusLabel, tvTypeLabel } from "../../../../lib/tvSeries";
 import { getActiveLanguage } from "../../../../lib/lang";
+import { getDictionary } from "../../../../dictionaries";
+import { localizedAlternates } from "../../../../lib/seo";
 import { localizeHref } from "../../../../lib/localizeHref";
 import { libraryMetadata } from "../../../../lib/librarySeo";
 import TvAttribution from "../../../../components/tv-series/TvAttribution";
@@ -15,8 +17,10 @@ import styles from "../tv-detail.module.css";
 type Props = { params: Promise<{ id: string }> };
 export async function generateMetadata({ params }: Props) {
   const id = tvSeriesId((await params).id);
-  const series = id === null ? null : await getTvSeries(id);
-  return series ? libraryMetadata({ section: "tv-series", title: series.title, description: series.summary?.slice(0, 180) || `Seasons and episodes of ${series.title}.` }) : {};
+  const [series, lang] = await Promise.all([id === null ? null : getTvSeries(id), getActiveLanguage()]);
+  const dict = getDictionary(lang);
+  return series ? libraryMetadata({ section: "tv-series", title: series.title, description: series.summary?.slice(0, 180) || dict.tv_metadata_fallback.replace("{title}", series.title),
+    alternates: localizedAlternates(`/explore/tv-series/${series.id}`, lang) }) : {};
 }
 export default async function TvSeriesDetailPage({ params }: Props) {
   const id = tvSeriesId((await params).id);
@@ -29,62 +33,65 @@ export default async function TvSeriesDetailPage({ params }: Props) {
     try { preferences = await getMyTvPreferences(id); }
     catch (error) { unstable_rethrow(error); preferencesUnavailable = true; }
   }
+  const dict = getDictionary(lang);
   const rating = tvRating(series.rating);
+  const firstAired = tvDate(series.firstAired ?? series.premiered, lang);
+  const lastAired = tvDate(series.lastAired ?? series.ended, lang);
   return <article className={styles.detail}>
     <header className={styles.header}>
-      <Link className={styles.back} href={localizeHref("/explore/tv-series", lang)}>← TV Series</Link>
+      <Link className={styles.back} href={localizeHref("/explore/tv-series", lang)}>← {dict["tv-series"]}</Link>
       <h1 className={styles.title}>{series.title}</h1>
-      <p className={styles.byline}>{[tvSeriesYears(series), series.status, series.type, series.language].filter(Boolean).join(" · ")}</p>
+      <p className={styles.byline}>{[tvSeriesYears(series, lang), series.status && tvStatusLabel(series.status, lang), series.type && tvTypeLabel(series.type, lang), series.language].filter(Boolean).join(" · ")}</p>
       {series.genres.length > 0 && <p className={styles.byline}>{series.genres.join(" · ")}</p>}
       <dl className={styles.figures}>
-        {series.seasonCount !== null && <div><dt>Seasons</dt><dd>{series.seasonCount}</dd></div>}
-        {series.episodeCount !== null && <div><dt>Episodes</dt><dd>{series.episodeCount}</dd></div>}
-        {series.specialCount !== null && series.specialCount > 0 && <div><dt>Specials</dt><dd>{series.specialCount}</dd></div>}
-        {series.runtimeMinutes !== null && <div><dt>Typical episode</dt><dd>{series.runtimeMinutes}<span> min</span></dd></div>}
-        {rating && <div><dt>TVmaze rating</dt><dd>{rating}</dd></div>}
+        {series.seasonCount !== null && <div><dt>{dict.tv_seasons}</dt><dd>{series.seasonCount}</dd></div>}
+        {series.episodeCount !== null && <div><dt>{dict.tv_episodes}</dt><dd>{series.episodeCount}</dd></div>}
+        {series.specialCount !== null && series.specialCount > 0 && <div><dt>{dict.tv_specials}</dt><dd>{series.specialCount}</dd></div>}
+        {series.runtimeMinutes !== null && <div><dt>{dict.tv_typical_episode}</dt><dd>{series.runtimeMinutes}<span> {dict.movie_minutes}</span></dd></div>}
+        {rating && <div><dt>{dict.tv_tvmaze_rating}</dt><dd>{rating}</dd></div>}
       </dl>
     </header>
     {series.summary && <p className={styles.summary}>{series.summary}</p>}
     {(series.network || series.premiered || series.officialSite) && <dl className={styles.facts}>
-      {series.network && <div><dt>Network / streaming</dt><dd>{series.network}</dd></div>}
-      {tvDate(series.firstAired ?? series.premiered) && <div><dt>First aired</dt><dd>{tvDate(series.firstAired ?? series.premiered)}</dd></div>}
-      {tvDate(series.lastAired ?? series.ended) && <div><dt>Last aired</dt><dd>{tvDate(series.lastAired ?? series.ended)}</dd></div>}
-      {series.officialSite && <div><dt>Website</dt><dd><a href={series.officialSite}>Official site ↗</a></dd></div>}
+      {series.network && <div><dt>{dict.tv_network}</dt><dd>{series.network}</dd></div>}
+      {firstAired && <div><dt>{dict.tv_first_aired}</dt><dd>{firstAired}</dd></div>}
+      {lastAired && <div><dt>{dict.tv_last_aired}</dt><dd>{lastAired}</dd></div>}
+      {series.officialSite && <div><dt>{dict.tv_website}</dt><dd><a href={series.officialSite}>{dict.tv_official_site}</a></dd></div>}
     </dl>}
     {preferences && user ? <TvPreferences key={`${user.id}:${series.id}`} seriesId={series.id} initial={preferences} />
       : <section className={styles.section} aria-labelledby="tv-your-preferences">
-        <h2 id="tv-your-preferences">Your TV series</h2>
+        <h2 id="tv-your-preferences">{dict.tv_your_series}</h2>
         {preferencesUnavailable ? <>
-          <p className={styles.note}>Your TV series preferences are temporarily unavailable.</p>
-          <a className="btnGhost" href={localizeHref(`/explore/tv-series/${series.id}`, lang)}>Try again</a>
-        </> : <Link className="btnAccent" href={getLoginHref(localizeHref(`/explore/tv-series/${series.id}`, lang))}>Sign in to save, rate and add a personal note</Link>}
+          <p className={styles.note}>{dict.tv_preferences_unavailable}</p>
+          <a className="btnGhost" href={localizeHref(`/explore/tv-series/${series.id}`, lang)}>{dict.tv_try_again}</a>
+        </> : <Link className="btnAccent" href={getLoginHref(localizeHref(`/explore/tv-series/${series.id}`, lang))}>{dict.tv_sign_in}</Link>}
       </section>}
     <section className={styles.section} aria-labelledby="tv-seasons">
-      <h2 id="tv-seasons">Seasons</h2>
-      {series.hierarchyStatus === "pending" && <p className={styles.note}>Season and episode details are being added.</p>}
-      {series.hierarchyStatus === "complete" && series.seasons.length === 0 && <p className={styles.note}>No seasons have been reported.</p>}
+      <h2 id="tv-seasons">{dict.tv_seasons}</h2>
+      {series.hierarchyStatus === "pending" && <p className={styles.note}>{dict.tv_seasons_pending}</p>}
+      {series.hierarchyStatus === "complete" && series.seasons.length === 0 && <p className={styles.note}>{dict.tv_no_seasons}</p>}
       <ul className={styles.seasons}>{series.seasons.map((season) => <li key={season.id}>
         <Link className={styles.seasonLink} href={localizeHref(`/explore/tv-series/${series.id}/seasons/${season.id}`, lang)}>
-          <span className={styles.seasonTitle}>{tvSeasonName(season)}</span>
+          <span className={styles.seasonTitle}>{tvSeasonName(season, lang)}</span>
           <span className={styles.seasonMeta}>
-            {season.episodeCount !== null && <span>{tvCount(season.episodeCount, "episode")}</span>}
-            {season.specialCount !== null && season.specialCount > 0 && <span>{tvCount(season.specialCount, "special")}</span>}
-            {tvDate(season.premiered) && <span>{tvDate(season.premiered)}</span>}
+            {season.episodeCount !== null && <span>{tvCount(season.episodeCount, "episode", lang)}</span>}
+            {season.specialCount !== null && season.specialCount > 0 && <span>{tvCount(season.specialCount, "special", lang)}</span>}
+            {tvDate(season.premiered, lang) && <span>{tvDate(season.premiered, lang)}</span>}
             <span aria-hidden="true">→</span>
           </span>
         </Link>
       </li>)}</ul>
     </section>
     <section className={styles.section} aria-labelledby="tv-cast">
-      <h2 id="tv-cast">Cast</h2>
-      {series.castStatus === "pending" && <p className={styles.note}>Cast details are being added.</p>}
-      {series.castStatus === "complete" && series.cast.length === 0 && <p className={styles.note}>No cast has been reported.</p>}
+      <h2 id="tv-cast">{dict.tv_cast}</h2>
+      {series.castStatus === "pending" && <p className={styles.note}>{dict.tv_cast_pending}</p>}
+      {series.castStatus === "complete" && series.cast.length === 0 && <p className={styles.note}>{dict.tv_no_cast}</p>}
       <TvCast cast={series.cast} lang={lang} />
     </section>
     {series.orphanSpecials.length > 0 && <section className={styles.section} aria-labelledby="tv-specials">
-      <h2 id="tv-specials">Other specials</h2>
-      <TvEpisodes episodes={series.orphanSpecials} special />
+      <h2 id="tv-specials">{dict.tv_other_specials}</h2>
+      <TvEpisodes episodes={series.orphanSpecials} special lang={lang} />
     </section>}
-    <TvAttribution sourceUrl={series.sourceUrl} updatedAt={series.hierarchyUpdatedAt} />
+    <TvAttribution sourceUrl={series.sourceUrl} updatedAt={series.hierarchyUpdatedAt} lang={lang} />
   </article>;
 }

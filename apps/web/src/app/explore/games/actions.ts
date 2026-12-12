@@ -3,6 +3,8 @@
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { httpClient } from "../../../lib/httpClient";
+import { getActiveLanguage } from "../../../lib/lang";
+import { getDictionary } from "../../../dictionaries";
 
 export type GameLogInput = {
   status: "backlog" | "playing" | "completed" | "on_hold" | "abandoned";
@@ -21,8 +23,9 @@ type Result = { id?: string; error?: string };
 // Log changes only affect the signed-in user's own view of one game page, so
 // they revalidate that path instead of the site-wide public content tag.
 async function send(method: "POST" | "PUT" | "DELETE", path: string, slug: string, body?: GameLogInput): Promise<Result> {
+  const dict = getDictionary(await getActiveLanguage());
   const token = (await cookies()).get("session_token")?.value;
-  if (!token) return { error: "Please sign in again." };
+  if (!token) return { error: dict.action_sign_in_again };
   const headers = { Authorization: `Bearer ${token}` };
 
   let createdId: string | undefined;
@@ -35,7 +38,7 @@ async function send(method: "POST" | "PUT" | "DELETE", path: string, slug: strin
           : await httpClient.delete(path, { headers });
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
-      return { error: data.message || "Request failed." };
+      return { error: data.message || dict.action_request_failed };
     }
     if (method === "POST") {
       const data = await res.json().catch(() => null);
@@ -43,7 +46,7 @@ async function send(method: "POST" | "PUT" | "DELETE", path: string, slug: strin
     }
   } catch (error) {
     console.error(`Game log action failed (${method} ${path}):`, error);
-    return { error: "Server connection error." };
+    return { error: dict.action_connection_error };
   }
 
   revalidatePath(`/explore/games/${slug}`, "layout");

@@ -4,6 +4,7 @@ type ReviewScoreInput = {
 };
 
 export type ReviewScore = {
+  /** Stable identifier; the visible label comes from `dict.explore_igdb_critics`. */
   source: "IGDB Critics";
   value: number;
 };

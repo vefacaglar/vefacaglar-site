@@ -1,6 +1,8 @@
+import { getDictionary } from "../../../dictionaries";
+
 /** Keep retry semantics separate from the message shown for a failed request. */
 export function movieActionError(status: number, message: unknown, lang: string): string {
-  if (lang !== "tr") return typeof message === "string" && message ? message : "Request failed.";
+  if (lang !== "tr") return typeof message === "string" && message ? message : getDictionary(lang).action_request_failed;
   if (status === 400 || status === 422) return "Bilgiler geçersiz. Lütfen kontrol edip tekrar dene.";
   if (status === 401) return "Lütfen tekrar giriş yap.";
   if (status === 403) return "Bu işlemi yapma yetkin yok.";

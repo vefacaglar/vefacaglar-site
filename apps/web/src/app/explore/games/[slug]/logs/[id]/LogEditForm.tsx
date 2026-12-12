@@ -212,7 +212,7 @@ export default function LogEditForm({
     };
     const startedAt = text("startedAt"), completedAt = text("completedAt"), today = istanbulToday();
     if (!isAllowedLogDate(startedAt, log.startedAt, today) || !isAllowedLogDate(completedAt, log.completedAt, today)) {
-      setError("Log dates cannot be in the future.");
+      setError(dict.log_future_dates);
       return;
     }
     const input: GameLogInput = {
@@ -300,9 +300,9 @@ export default function LogEditForm({
                 type="text"
                 inputMode="numeric"
                 autoComplete="off"
-                placeholder="HHH"
+                placeholder={dict.log_hours_placeholder}
                 maxLength={4}
-                aria-label="Hours"
+                aria-label={dict.log_hours}
                 className={`input ${styles.manualInput}`}
                 value={manualHours}
                 onChange={(e) => setManualHours(toDigits(e.currentTarget.value))}
@@ -311,9 +311,9 @@ export default function LogEditForm({
                 type="text"
                 inputMode="numeric"
                 autoComplete="off"
-                placeholder="MM"
+                placeholder={dict.log_minutes_placeholder}
                 maxLength={2}
-                aria-label="Minutes"
+                aria-label={dict.log_minutes}
                 className={`input ${styles.manualInput}`}
                 value={manualMinutes}
                 onChange={(e) => setManualMinutes(toDigits(e.currentTarget.value))}
@@ -322,9 +322,9 @@ export default function LogEditForm({
                 type="text"
                 inputMode="numeric"
                 autoComplete="off"
-                placeholder="SS"
+                placeholder={dict.log_seconds_placeholder}
                 maxLength={2}
-                aria-label="Seconds"
+                aria-label={dict.log_seconds}
                 className={`input ${styles.manualInput}`}
                 value={manualSeconds}
                 onChange={(e) => setManualSeconds(toDigits(e.currentTarget.value))}
@@ -428,14 +428,14 @@ export default function LogEditForm({
             <textarea name="notes" rows={4} maxLength={2000} className="textarea" defaultValue={log.notes ?? ""} />
           </label>
           <label className="field">
-            <span className="label">Review</span>
-            <textarea name="reviewText" rows={4} maxLength={2000} className="textarea" defaultValue={log.reviewText ?? ""} placeholder="What did you think?" />
+            <span className="label">{dict.log_review}</span>
+            <textarea name="reviewText" rows={4} maxLength={2000} className="textarea" defaultValue={log.reviewText ?? ""} placeholder={dict.log_review_placeholder} />
           </label>
           <label className={styles.shareChoice}>
             <input type="checkbox" name="isPublic" checked={isPublic} disabled={!isProfilePublic && !isPublic} onChange={(event) => setIsPublic(event.target.checked)} />
-            <span>Share this log publicly</span>
+            <span>{dict.log_share}</span>
           </label>
-          <p className={styles.shareHint}>{isProfilePublic ? "Your review and log will appear in the community section when shared. Notes remain private." : <>Your profile is private. Make it public before sharing; existing shared logs remain hidden. Notes remain private. <Link href={localizeHref("/profile/settings", locale)}>Profile settings</Link></>}</p>
+          <p className={styles.shareHint}>{isProfilePublic ? dict.log_share_hint : <>{dict.log_private_profile_hint} <Link href={localizeHref("/profile/settings", locale)}>{dict.log_profile_settings}</Link></>}</p>
           <div className={styles.formFooter}>
             <div className={styles.logActions}>
               <button type="submit" className="btnAccent" disabled={pending}>

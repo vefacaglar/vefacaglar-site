@@ -30,3 +30,13 @@ describe("game completion duration presentation", () => {
       .toBe("2 h average play time");
   });
 });
+
+describe("Turkish completion presentation", () => {
+  it("localizes units, decimals and labels", () => {
+    expect(formatCompletionDuration(30, "tr")).toBe("<1 dk");
+    expect(formatCompletionDuration(2700, "tr")).toBe("45 dk");
+    expect(formatCompletionDuration(5400, "tr")).toBe("1,5 sa");
+    const times = { creditsSeconds: 3600, extrasSeconds: null, completionistSeconds: null, sampleCount: 1, source: "IGDB" as const, updatedAt: null };
+    expect(compactCompletionTime(times, "tr")).toBe("Jeneriğe kadar bildirilen: 1 sa");
+  });
+});

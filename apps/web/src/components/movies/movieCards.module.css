@@ -73,7 +73,94 @@
   color: var(--muted);
 }
 
+.movieCard {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 13px 0;
+  border-radius: 0;
+  text-decoration: none;
+  color: var(--text);
+}
+
+.movieCard:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+}
+
+.movieTitle {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-heading);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: -0.02em;
+  transition: color 0.15s ease;
+}
+
+.movieCard:hover .movieTitle {
+  color: var(--accent);
+}
+
+.movieYear {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.metaRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.metaRow > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.metaRoles {
+  color: var(--text);
+}
+
 @media (max-width: 640px) {
+  .movieCard {
+    padding: 12px 0;
+  }
+
+  .heading {
+    gap: 10px;
+  }
+
+  .movieTitle {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+  }
+
+  .metaRow {
+    gap: 4px 12px;
+  }
+
   .card {
     flex-direction: column;
     align-items: flex-start;

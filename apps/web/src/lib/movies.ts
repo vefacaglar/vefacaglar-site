@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { getDictionary } from "../dictionaries";
 import { httpClient } from "./httpClient";
 import { formatDate, parseDateKey } from "./formatDate";
 import { moviePersonPath } from "./movieSearch";
@@ -13,6 +14,9 @@ export interface MovieCard {
   posterImageUrl: string | null;
   posterAttribution: { provider?: "commons" | "wikipedia"; rightsKind?: "reusable";
     sourceUrl: string; artist: string | null; license: string; licenseUrl: string | null } | null;
+  /** Only the public list endpoint returns these; other endpoints reusing this card omit them. */
+  directors?: string[];
+  genres?: { name: string; slug: string }[];
 }
 export interface MovieList {
   items: MovieCard[];
@@ -40,9 +44,10 @@ export interface MovieRanking {
 }
 
 /** Canonical source links avoid exposing raw feed/download URLs in the interface. */
-export function getMovieAudienceSources(ranking: MovieRanking | null | undefined) {
+export function getMovieAudienceSources(ranking: MovieRanking | null | undefined, lang = "en") {
   if (!ranking?.isFresh || !["combined_popularity", "tmdb_popularity", "netflix_views"].includes(ranking.mode)) return [];
-  const labels = { tmdb: "TMDB popularity", netflix: "Netflix film views", wikipedia: "Wikipedia interest" } as const;
+  const dict = getDictionary(lang);
+  const labels = { tmdb: dict.movie_source_tmdb_popularity, netflix: dict.movie_source_netflix_views, wikipedia: dict.movie_wikipedia_interest } as const;
   const links = { tmdb: "https://developer.themoviedb.org/docs/daily-id-exports",
     netflix: "https://www.netflix.com/tudum/top10", wikipedia: "https://doc.wikimedia.org/generated-data-platform/aqs/analytics-api/reference/page-views.html" };
   return (ranking.sources ?? []).filter((source) => source.provider in labels && source.matchedCount > 0

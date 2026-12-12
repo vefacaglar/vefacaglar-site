@@ -41,5 +41,6 @@ describe("film and TV credit display", () => {
   it("keeps the character, additional work roles and voice/self flags", () => {
     expect(personCreditRoles(film)).toBe("Director · Character");
     expect(personCreditRoles({ ...film, roles: ["cast"], characters: [], voice: true, self: true })).toBe("Cast · Voice · Self");
+    expect(personCreditRoles({ ...film, roles: ["cast"], characters: [], voice: true, self: true }, "tr")).toBe("Oyuncu · Seslendirme · Kendisi");
   });
 });

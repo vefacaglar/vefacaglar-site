@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { httpClient } from "./httpClient";
 import { formatDate } from "./formatDate";
+import { getDictionary, type Dictionary } from "../dictionaries";
 export interface TvRanking {
   mode: "current_popularity" | "alphabetical";
   isFresh: boolean;
@@ -58,31 +59,51 @@ export const getTvSeriesList = cache((page: number, query?: string, limit = 21) 
 });
 export const getTvSeries = cache((id: number) => tvJson<TvSeriesDetail>(`/api/tv-series/${id}`));
 export const getTvSeason = cache((id: number, seasonId: number) => tvJson<TvSeasonDetail>(`/api/tv-series/${id}/seasons/${seasonId}`));
-export function tvSeriesYears(series: Pick<TvSeriesCard, "premiered" | "ended" | "status">): string | null {
+export function tvSeriesYears(series: Pick<TvSeriesCard, "premiered" | "ended" | "status">, lang = "en"): string | null {
   const first = series.premiered?.slice(0, 4);
   if (!first || !/^\d{4}$/.test(first)) return null;
   const last = series.ended?.slice(0, 4);
   if (last && /^\d{4}$/.test(last)) return last === first ? first : `${first}–${last}`;
-  return series.status === "Running" ? `${first}–present` : first;
+  return series.status === "Running" ? `${first}–${getDictionary(lang).present}` : first;
 }
-export function tvSeasonName(season: Pick<TvSeason, "number" | "name">): string {
-  const label = season.number === null ? "Specials" : `Season ${season.number}`;
+export function tvSeasonName(season: Pick<TvSeason, "number" | "name">, lang = "en"): string {
+  const dict = getDictionary(lang);
+  const label = season.number === null ? dict.tv_specials : dict.tv_season_number.replace("{number}", String(season.number));
   return season.name && season.name.toLowerCase() !== label.toLowerCase() ? `${label} · ${season.name}` : label;
 }
-export function tvCount(value: number, singular: string): string {
-  return `${value.toLocaleString("en-GB")} ${singular}${value === 1 ? "" : "s"}`;
+export function tvCount(value: number, unit: "season" | "episode" | "special", lang = "en"): string {
+  const dict = getDictionary(lang);
+  const label = dict[`tv_unit_${unit}_${value === 1 ? "one" : "other"}`];
+  return `${value.toLocaleString(lang === "tr" ? "tr-TR" : "en-GB")} ${label}`;
 }
-export function tvDate(value: string | null): string | null {
-  return value ? formatDate(value, "en") || null : null;
+export function tvDate(value: string | null, lang = "en"): string | null {
+  return value ? formatDate(value, lang) || null : null;
 }
 export function tvRating(value: number | null): string | null {
   return value !== null && Number.isFinite(value) && value >= 0 && value <= 10 ? `${value.toFixed(1)}/10` : null;
 }
 
-export function tvEpisodeDate(episode: Pick<TvEpisode, "airdate" | "airstamp">, now = new Date()): string | null {
-  const date = tvDate(episode.airdate);
+export function tvEpisodeDate(episode: Pick<TvEpisode, "airdate" | "airstamp">, now = new Date(), lang = "en"): string | null {
+  const date = tvDate(episode.airdate, lang);
   if (!date) return null;
   const stamp = episode.airstamp ? Date.parse(episode.airstamp) : NaN;
   const future = Number.isFinite(stamp) ? stamp > now.getTime() : episode.airdate! > now.toISOString().slice(0, 10);
-  return future ? `Scheduled ${date}` : date;
+  return future ? getDictionary(lang).tv_scheduled.replace("{date}", date) : date;
 }
+
+const STATUS_KEYS: Record<string, keyof Dictionary> = {
+  "Running": "tv_status_running", "Ended": "tv_status_ended", "To Be Determined": "tv_status_tbd", "In Development": "tv_status_in_development",
+};
+const TYPE_KEYS: Record<string, keyof Dictionary> = {
+  "Scripted": "tv_type_scripted", "Animation": "tv_type_animation", "Reality": "tv_type_reality", "Talk Show": "tv_type_talk_show",
+  "Documentary": "tv_type_documentary", "Game Show": "tv_type_game_show", "News": "tv_type_news", "Sports": "tv_type_sports",
+  "Variety": "tv_type_variety", "Award Show": "tv_type_award_show", "Panel Show": "tv_type_panel_show",
+};
+function closedSet(value: string, keys: Record<string, keyof Dictionary>, lang: string): string {
+  const key = Object.hasOwn(keys, value) ? keys[value] : undefined;
+  return key ? getDictionary(lang)[key] : value;
+}
+/** TVmaze status (closed set); unknown values pass through unchanged. */
+export function tvStatusLabel(status: string, lang = "en"): string { return closedSet(status, STATUS_KEYS, lang); }
+/** TVmaze show type (closed set); unknown values pass through unchanged. */
+export function tvTypeLabel(type: string, lang = "en"): string { return closedSet(type, TYPE_KEYS, lang); }

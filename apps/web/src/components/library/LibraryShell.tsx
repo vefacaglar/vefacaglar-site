@@ -32,10 +32,10 @@ export default async function LibraryShell({
     <div className={styles.shell} data-library="" data-ui-theme="graphite">
       <header className={styles.header}>
         <Link href={localizeHref("/explore", lang)} className={styles.wordmark}>
-          {dict.back_to_home} | Explore
+          {dict.back_to_home} | {dict.explore_title}
         </Link>
 
-        <ExploreNavigation lang={lang} labels={{ games: dict.games, movies: dict.movies, "tv-series": "TV Series" }} />
+        <ExploreNavigation lang={lang} labels={{ games: dict.games, movies: dict.movies, "tv-series": dict["tv-series"] }} sectionsLabel={dict.library_nav} />
 
         <div className={styles.utility}>
           {user ? (
@@ -65,7 +65,7 @@ export default async function LibraryShell({
           </div>
         ) : (
           <p className={styles.sources}>
-            Game data: <a href="https://www.igdb.com" target="_blank" rel="noopener noreferrer">IGDB</a>. Film data: <a href="https://www.wikidata.org" target="_blank" rel="noopener noreferrer">Wikidata</a>. Rights or takedown requests: <a href="mailto:vefacaglar@outlook.com">vefacaglar@outlook.com</a>.
+            {dict.explore_game_data} <a href="https://www.igdb.com" target="_blank" rel="noopener noreferrer">IGDB</a>. {dict.explore_film_data} <a href="https://www.wikidata.org" target="_blank" rel="noopener noreferrer">Wikidata</a>. {dict.explore_takedown_requests} <a href="mailto:vefacaglar@outlook.com">vefacaglar@outlook.com</a>.
           </p>
         )}
       </footer>

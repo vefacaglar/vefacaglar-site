@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("react", () => ({ cache: (fn: unknown) => fn }));
 vi.mock("./httpClient", () => ({ httpClient: { get: vi.fn() } }));
 import { httpClient } from "./httpClient";
-import { getTvSeason, getTvSeriesList, tvCount, tvDate, tvEpisodeDate, tvPage, tvRating, tvSeasonName, tvSeriesId, tvSeriesYears } from "./tvSeries";
+import { getTvSeason, getTvSeriesList, tvCount, tvDate, tvEpisodeDate, tvPage, tvRating, tvSeasonName, tvSeriesId, tvSeriesYears, tvStatusLabel, tvTypeLabel } from "./tvSeries";
 beforeEach(() => vi.resetAllMocks());
 describe("TV catalog URLs", () => {
   it("encodes search and preserves the first page", async () => {
@@ -51,5 +51,19 @@ describe("TV display helpers", () => {
     expect(tvCount(2, "episode")).toBe("2 episodes");
     expect(tvDate("2026-01-02")).toBe("2 January 2026");
     expect(tvDate(null)).toBeNull();
+  });
+  it("localizes counts, names, dates, status and type in Turkish and keeps unknown values", () => {
+    expect(tvCount(28, "season", "tr")).toBe("28 sezon");
+    expect(tvCount(602, "episode", "tr")).toBe("602 bölüm");
+    expect(tvSeasonName({ number: 3, name: null }, "tr")).toBe("Sezon 3");
+    expect(tvSeasonName({ number: null, name: null }, "tr")).toBe("Özel bölümler");
+    expect(tvDate("2026-01-02", "tr")).toBe("2 Ocak 2026");
+    expect(tvSeriesYears({ premiered: "2020-01-01", ended: null, status: "Running" }, "tr")).toBe("2020–devam ediyor");
+    expect(tvEpisodeDate({ airdate: "2026-11-23", airstamp: null }, new Date("2026-11-22T12:00:00Z"), "tr")).toBe("Yayın tarihi: 23 Kasım 2026");
+    expect(tvStatusLabel("Ended", "tr")).toBe("Sona erdi");
+    expect(tvStatusLabel("Ended")).toBe("Ended");
+    expect(tvStatusLabel("Mystery", "tr")).toBe("Mystery");
+    expect(tvStatusLabel("constructor", "tr")).toBe("constructor");
+    expect(tvTypeLabel("Scripted", "tr")).toBe("Kurgu");
   });
 });

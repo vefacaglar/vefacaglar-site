@@ -96,13 +96,13 @@ export default async function Game(props: GameProps) {
   const year = game.releaseDate?.slice(0, 4) ?? null;
   const durations = game.completionTimes;
   const completionEstimates = [
-    { label: "Reported finish", summary: game.completionSummary },
-    { label: "Reported mastery", summary: game.completionMasterSummary },
+    { label: dict.completion_reported_finish, summary: game.completionSummary },
+    { label: dict.completion_reported_mastery, summary: game.completionMasterSummary },
   ].filter(({ summary }) => summary && summary.kind !== "single");
   const completionCategories = durations ? [
-    { label: "To credits", seconds: durations.creditsSeconds },
-    { label: "With some extras", seconds: durations.extrasSeconds },
-    { label: "100% completion", seconds: durations.completionistSeconds },
+    { label: dict.completion_to_credits, seconds: durations.creditsSeconds },
+    { label: dict.completion_with_extras, seconds: durations.extrasSeconds },
+    { label: dict.completion_hundred, seconds: durations.completionistSeconds },
   ].filter((category) => category.seconds !== null) : [];
 
   type Fact = { label: string; text?: string; tags?: string[]; companies?: Named[]; companyRole?: GameCompanyRole };
@@ -162,24 +162,24 @@ export default async function Game(props: GameProps) {
           {game.description && <p className={styles.description}>{game.description}</p>}
 
           <section className={styles.section}>
-            <h2 className={styles.sectionTitle}>Completion reports</h2>
+            <h2 className={styles.sectionTitle}>{dict.completion_heading}</h2>
             {completionEstimates.length > 0 && (
               <div className={styles.completionEstimates}>
                 {completionEstimates.map(({ label, summary }) => summary ? (
                   <div key={label}>
                     <h3 className={styles.completionEstimateLabel}>{label}</h3>
-                    <p className={styles.completionEstimateValue}>{formatCompletionSummary(summary)}</p>
+                    <p className={styles.completionEstimateValue}>{formatCompletionSummary(summary, lang)}</p>
                     <p className={styles.completionSource}>
-                      {summary.kind === "range" ? "Sources differ. " : summary.kind === "agreement" ? "Average of agreeing reports. " : "Single-source report. "}
+                      {summary.kind === "range" ? dict.completion_sources_differ : summary.kind === "agreement" ? dict.completion_agreeing : dict.completion_single_source}{" "}
                       {summary.providers.map(completionProviderName).join(" · ")}
-                      {summary.excludedProviders.length > 0 && ` · Outlying ${summary.excludedProviders.map(completionProviderName).join(", ")} report excluded from this estimate.`}
+                      {summary.excludedProviders.length > 0 && ` · ${dict.completion_outlier.replace("{providers}", summary.excludedProviders.map(completionProviderName).join(", "))}`}
                     </p>
                   </div>
                 ) : null)}
               </div>
             )}
             {(game.completionReports?.length ?? 0) > 0 && (
-              <p className={styles.completionSource}>Sources use different player samples and release scopes. Their original measurements are shown below.</p>
+              <p className={styles.completionSource}>{dict.completion_scope_note}</p>
             )}
             {durations && (
               <div className={styles.completionReport}>
@@ -188,14 +188,14 @@ export default async function Game(props: GameProps) {
                   {completionCategories.map((category) => (
                     <div key={category.label}>
                       <dt>{category.label}</dt>
-                      <dd>{formatCompletionDuration(category.seconds!)}</dd>
+                      <dd>{formatCompletionDuration(category.seconds!, lang)}</dd>
                     </div>
                   ))}
                 </dl>
                 <p className={styles.completionSource}>
-                  Reported averages from {durations.sampleCount} IGDB {durations.sampleCount === 1 ? "submission" : "submissions"}.
-                  {durations.sampleCount < 3 && " Limited sample."}
-                  {durations.updatedAt && ` Updated ${formatDate(durations.updatedAt, "en")}.`}
+                  {(durations.sampleCount === 1 ? dict.completion_igdb_samples_one : dict.completion_igdb_samples_many).replace("{count}", String(durations.sampleCount))}
+                  {durations.sampleCount < 3 && ` ${dict.completion_limited_sample}`}
+                  {durations.updatedAt && ` ${dict.completion_updated.replace("{date}", formatDate(durations.updatedAt, lang))}`}
                 </p>
               </div>
             )}
@@ -205,19 +205,19 @@ export default async function Game(props: GameProps) {
                   <a href={report.sourceUrl} target="_blank" rel="noopener noreferrer">{completionProviderName(report.provider)}</a>
                 </h3>
                 <dl className={styles.completionTimes}>
-                  {report.finishSeconds !== null && <div><dt>{report.statistic === "median_finish" ? "Median to one ending" : "To finish"}</dt><dd>{formatCompletionDuration(report.finishSeconds)}</dd></div>}
-                  {report.masterSeconds !== null && <div><dt>To master</dt><dd>{formatCompletionDuration(report.masterSeconds)}</dd></div>}
-                  {report.playtimeSeconds !== null && <div><dt>Average play time</dt><dd>{formatCompletionDuration(report.playtimeSeconds)}</dd></div>}
+                  {report.finishSeconds !== null && <div><dt>{report.statistic === "median_finish" ? dict.completion_median_one_ending : dict.completion_to_finish}</dt><dd>{formatCompletionDuration(report.finishSeconds, lang)}</dd></div>}
+                  {report.masterSeconds !== null && <div><dt>{dict.completion_to_master}</dt><dd>{formatCompletionDuration(report.masterSeconds, lang)}</dd></div>}
+                  {report.playtimeSeconds !== null && <div><dt>{dict.completion_average_playtime}</dt><dd>{formatCompletionDuration(report.playtimeSeconds, lang)}</dd></div>}
                 </dl>
                 <p className={styles.completionSource}>
                   {report.scope}.
-                  {report.sampleCount !== null && ` ${report.sampleCount} play-time ${report.sampleCount === 1 ? "vote" : "votes"}.`}
-                  {report.sampleCount !== null && report.sampleCount < 3 && " Limited sample."}
-                  {` Checked ${formatDate(report.fetchedAt, "en")}.`}
+                  {report.sampleCount !== null && ` ${(report.sampleCount === 1 ? dict.completion_votes_one : dict.completion_votes_many).replace("{count}", String(report.sampleCount))}`}
+                  {report.sampleCount !== null && report.sampleCount < 3 && ` ${dict.completion_limited_sample}`}
+                  {` ${dict.completion_checked.replace("{date}", formatDate(report.fetchedAt, lang))}`}
                 </p>
               </div>
             ))}
-            {!durations && !(game.completionReports?.length) && <p className={styles.completionSource}>No usable completion reports are available for this game yet.</p>}
+            {!durations && !(game.completionReports?.length) && <p className={styles.completionSource}>{dict.completion_none}</p>}
           </section>
 
           <section className={styles.section}>
@@ -235,7 +235,7 @@ export default async function Game(props: GameProps) {
               </>
             )}
           </section>
-          <CommunitySection data={community} path={`/explore/games/${game.slug}`} params={query} />
+          <CommunitySection data={community} path={`/explore/games/${game.slug}`} params={query} lang={lang} />
         </div>
 
         {facts.length > 0 && (
