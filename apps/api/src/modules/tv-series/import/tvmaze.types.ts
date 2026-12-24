@@ -28,6 +28,5 @@ export interface ITvSourceRepository {
   hierarchy(item: TvRefreshItem, snapshot: TvHierarchy, at: Date): Promise<void>;
   missing(item: TvRefreshItem, at: Date): Promise<void>;
   failure(item: TvRefreshItem, code: string, retryAt: Date): Promise<void>;
-  cooldown(until: Date): Promise<void>;
   hasMore(now: Date): Promise<boolean>;
 }

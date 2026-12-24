@@ -11,14 +11,6 @@ export class TvCampaignRepository {
     if (!row) throw new Error("tv_job_lease_or_cancellation_changed");
     return { jobId, workerId, type, stage: String(row.stage), horizon: String(row.horizon), ceiling: row.ceiling == null ? null : Number(row.ceiling) };
   }
-  async stage(stage: string, ceiling?: number | null) {
-    const c = currentTvCampaign()!;
-    await this.dbProvider.transaction(async () => {
-      await guardTvCampaign(this.dbProvider.client, true);
-      await this.dbProvider.client.execute(sql`update tv_job_campaigns set stage=${stage},ceiling=${ceiling === undefined ? c.ceiling : ceiling} where job_id=${c.jobId}::uuid`);
-    });
-    c.stage = stage; if (ceiling !== undefined) c.ceiling = ceiling;
-  }
   async status(){
     const c=currentTvCampaign()!;
     const[row]=await this.dbProvider.client.execute(sql`select stage,processed,failed,horizon::text,(select count(*)::int from tv_job_campaign_items where job_id=${c.jobId}::uuid)remaining from tv_job_campaigns where job_id=${c.jobId}::uuid`);
@@ -34,24 +26,6 @@ export class TvCampaignRepository {
       c.ceiling=Number(row.ceiling);await db.execute(sql`update tv_job_campaigns set stage='scan',ceiling=${c.ceiling} where job_id=${c.jobId}::uuid`);
     });c.stage="scan";
   }
-  async maxSeriesId() { const [row] = await this.dbProvider.client.execute(sql`select coalesce(max(id),0)::int ceiling from tv_series`); return Number(row.ceiling); }
-  async capture(kind: "catalog" | "cast" | "search") {
-    const c = currentTvCampaign()!;
-    await this.dbProvider.transaction(async () => {
-      const db = this.dbProvider.client;
-      await guardTvCampaign(db, true);
-      if (kind === "search") {
-        await db.execute(sql`update tv_job_campaign_items i set revision=d.revision from tv_search_dirty d where i.job_id=${c.jobId}::uuid and i.series_id=d.series_id`);
-        await db.execute(sql`delete from tv_job_campaign_items where job_id=${c.jobId}::uuid and revision is null`);
-      } else {
-        const queue = kind === "cast" ? sql`tv_cast_queue` : sql`tv_refresh_queue`;
-        await db.execute(sql`update tv_job_campaigns set horizon=clock_timestamp() where job_id=${c.jobId}::uuid`);
-        await db.execute(sql`insert into tv_job_campaign_items(job_id,series_id,requested_at) select c.job_id,q.series_id,q.requested_at from ${queue} q cross join tv_job_campaigns c where c.job_id=${c.jobId}::uuid and q.due_at<=c.horizon on conflict do nothing`);
-      }
-      await db.execute(sql`update tv_job_campaigns set stage='work' where job_id=${c.jobId}::uuid`);
-    });
-    c.stage = "work";
-  }
   async retryFailed(){
     const c=currentTvCampaign()!;
     await this.dbProvider.transaction(async()=>{
@@ -59,10 +33,6 @@ export class TvCampaignRepository {
       await db.execute(sql`update tv_job_campaign_items set failed=false where job_id=${c.jobId}::uuid`);
       await db.execute(sql`update tv_job_campaigns set failed=0,stage='work' where job_id=${c.jobId}::uuid`);
     });c.stage="work";
-  }
-  async remaining() {
-    const c = currentTvCampaign()!;
-    const [row] = await this.dbProvider.client.execute(sql`select count(*)::int n from tv_job_campaign_items where job_id=${c.jobId}::uuid`); return Number(row.n);
   }
   async finish() {
     const c=currentTvCampaign()!;

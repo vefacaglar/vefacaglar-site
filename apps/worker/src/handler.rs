@@ -11,9 +11,16 @@ use crate::context::JobContext;
 pub enum JobOutcome {
     /// All work is done; the job becomes `succeeded` and its checkpoint is cleared.
     Completed,
-    /// Existing movie-only continuation protocol. New or redesigned jobs must
+    /// One bounded batch is done and a successor job owns the rest. Only the movie
+    /// title/search jobs and the TV catalog/cast jobs use it; other jobs must
     /// finish ordinary batches internally under their original job ID.
     CompletedWithContinuation {
+        run_at: chrono::DateTime<chrono::Utc>,
+    },
+    /// A provider cooldown outlasted the batch before it could do any work. The
+    /// successor keeps the attempts already used, so a provider that never
+    /// recovers still ends in a failed job instead of an endless chain.
+    Deferred {
         run_at: chrono::DateTime<chrono::Utc>,
     },
     /// The handler stopped at a batch boundary because [`JobContext::should_stop`]

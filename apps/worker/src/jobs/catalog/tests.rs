@@ -250,8 +250,66 @@ async fn movie_interest_output_cannot_create_a_catalog_continuation() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn tv_completion_output_never_requests_another_job() {
-    for spec in [&TV_CATALOG, &TV_CAST, &TV_POPULARITY, &TV_SEARCH] {
+async fn tv_slices_hand_off_and_keep_a_deferral_distinct_from_progress() {
+    for spec in [&TV_CATALOG, &TV_CAST] {
+        let run = async |result: &str| {
+            let script = format!("printf '%s\\n' '{}result {result}'", spec.prefix);
+            run_command_with_spec(&FakeIo::default(), shell(&script), &[], spec)
+                .await
+                .unwrap()
+        };
+        let at = chrono::Utc::now() + chrono::Duration::minutes(20);
+        let at_json = at.to_rfc3339();
+        assert!(matches!(
+            run(r#"{"shows":60,"hasMore":true,"progressMade":true,"deferred":false,"nextRunAt":null}"#).await,
+            JobOutcome::CompletedWithContinuation { .. }
+        ));
+        assert_eq!(
+            run(&format!(
+                r#"{{"hasMore":true,"progressMade":false,"deferred":true,"nextRunAt":"{at_json}"}}"#
+            ))
+            .await,
+            JobOutcome::Deferred { run_at: at }
+        );
+        for ended in [
+            r#"{"hasMore":false,"progressMade":true,"deferred":false,"nextRunAt":null}"#,
+            r#"{"hasMore":true,"progressMade":false,"nextRunAt":null}"#,
+        ] {
+            assert_eq!(run(ended).await, JobOutcome::Completed);
+        }
+        let failed = format!(
+            "printf '{}result {{\"hasMore\":true,\"progressMade\":true,\"nextRunAt\":null}}\\n'; exit 1",
+            spec.prefix
+        );
+        assert!(
+            run_command_with_spec(&FakeIo::default(), shell(&failed), &[], spec)
+                .await
+                .is_err()
+        );
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_overrunning_tv_slice_is_killed_and_retried() {
+    static SHORT_CAST: CliSpec = CliSpec {
+        deadline: Some(Duration::from_millis(10)),
+        ..TV_CAST
+    };
+    let error = tokio::time::timeout(
+        Duration::from_secs(3),
+        run_command_with_spec(&FakeIo::default(), shell("exec sleep 60"), &[], &SHORT_CAST),
+    )
+    .await
+    .unwrap()
+    .unwrap_err();
+    assert!(!is_permanent(&error));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn single_run_tv_output_never_requests_another_job() {
+    for spec in [&TV_POPULARITY, &TV_SEARCH] {
         let io = FakeIo::default();
         let script = format!(
             "printf '{}result {{\"hasMore\":true,\"progressMade\":true,\"nextRunAt\":null}}\\n'",

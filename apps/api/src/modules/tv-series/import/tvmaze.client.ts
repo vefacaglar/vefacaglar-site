@@ -4,8 +4,12 @@ import { parseTvCast, parseTvCrew } from "../cast/tv-cast-normalizer";
 import { parseTvShow, parseTvPage, parseTvHierarchy } from "./tvmaze-normalizer";
 
 export class TvmazeError extends Error {
-  constructor(readonly code: string, readonly status: number | null = null, readonly retryAt = new Date(Date.now() + 60_000)) { super(code); }
+  /** `transient` marks a failure that may succeed when the same request is simply sent again. */
+  constructor(readonly code: string, readonly status: number | null = null, readonly retryAt = new Date(Date.now() + 60_000), readonly transient = false) { super(code); }
 }
+/** Waits between the three tries of one request. */
+const RETRY_DELAYS_MS = [1000, 3000];
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 @injectable()
 export class TvmazeClient {
   constructor(private readonly requests: TvmazeRequestRepository) {}
@@ -44,24 +48,38 @@ export class TvmazeClient {
       return { id: Number(id), updatedAt: new Date(Number(timestamp) * 1000) };
     }).filter((row) => !lastCheckedAt || row.updatedAt.getTime() >= lastCheckedAt.getTime() - 60000);
   }
-  private async json(path: string, deadline: number, maxBytes = 2 * 1024 * 1024): Promise<unknown> {
+  async cooldown(until: Date) { await this.requests.cooldown(until); }
+  private async json(path: string, deadline: number, maxBytes?: number): Promise<unknown> {
+    for (let attempt = 0; ; attempt++) {
+      try { return await this.request(path, deadline, maxBytes); }
+      catch (error) {
+        if (!(error instanceof TvmazeError && error.transient) || attempt === RETRY_DELAYS_MS.length) throw error;
+        if (Date.now() + RETRY_DELAYS_MS[attempt] >= deadline) throw new TvmazeError("tvmaze_budget_exhausted");
+        await sleep(RETRY_DELAYS_MS[attempt]);
+      }
+    }
+  }
+  private async request(path: string, deadline: number, maxBytes = 2 * 1024 * 1024): Promise<unknown> {
+    const failed = () => Date.now() >= deadline ? new TvmazeError("tvmaze_budget_exhausted") : new TvmazeError("tvmaze_request_failed", null, undefined, true);
     const slot = await this.requests.reserve();
     if (slot.cooldownMs>0) throw new TvmazeError("tvmaze_cooldown_active", null, new Date(Date.now()+slot.cooldownMs));
     if (Date.now()+slot.waitMs>=deadline) throw new TvmazeError("tvmaze_budget_exhausted");
-    if (slot.waitMs>0) await new Promise((resolve)=>setTimeout(resolve,slot.waitMs));
+    if (slot.waitMs>0) await sleep(slot.waitMs);
     let response: Response;
     try { response = await fetch(`https://api.tvmaze.com${path}`, { redirect: "error", headers: {
       "User-Agent": "VefaLibrary/1.0 (+https://vefacaglar.com)", Accept: "application/json",
     }, signal: AbortSignal.timeout(Math.max(1, Math.min(15000, deadline - Date.now()))) }); }
-    catch { throw new TvmazeError(Date.now() >= deadline ? "tvmaze_budget_exhausted" : "tvmaze_request_failed"); }
+    catch { throw failed(); }
     if (!response.ok) {
       const header = response.headers.get("retry-after");
       const seconds = header === null ? NaN : Number(header);
       const retry = Number.isFinite(seconds) ? Date.now() + seconds * 1000 : Date.parse(header ?? "");
       await response.body?.cancel();
       const retryAt = new Date(Math.min(Date.now() + 86400_000, Math.max(Date.now() + 60_000, Number.isFinite(retry) ? retry : 0)));
-      if(response.status===429 || response.status>=500) await this.requests.cooldown(retryAt);
-      throw new TvmazeError(`tvmaze_http_${response.status}`, response.status, retryAt);
+      // A lone 5xx concerns this request only. TVmaze asks every client to back off with 429 or Retry-After.
+      const transient = response.status >= 500 && header === null;
+      if (response.status === 429 || (response.status >= 500 && !transient)) await this.requests.cooldown(retryAt);
+      throw new TvmazeError(`tvmaze_http_${response.status}`, response.status, retryAt, transient);
     }
     if (!response.body || !response.headers.get("content-type")?.includes("json") || Number(response.headers.get("content-length") ?? 0) > maxBytes) {
       await response.body?.cancel(); throw new TvmazeError("tvmaze_invalid_body");
@@ -78,7 +96,7 @@ export class TvmazeClient {
         parts.push(part.value);
       }
       return JSON.parse(Buffer.concat(parts).toString("utf8"));
-    } catch (error) { if (error instanceof TvmazeError) throw error; throw new TvmazeError(Date.now() >= deadline ? "tvmaze_budget_exhausted" : "tvmaze_invalid_json"); }
+    } catch (error) { if (error instanceof TvmazeError) throw error; throw error instanceof SyntaxError ? new TvmazeError("tvmaze_invalid_json") : failed(); }
     finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
   }
 }

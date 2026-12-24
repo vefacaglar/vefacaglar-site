@@ -76,18 +76,18 @@ struct SyncResult {
     has_more: bool,
     progress_made: bool,
     next_run_at: Option<DateTime<Utc>>,
+    /// Sent only by the TV CLIs: a provider cooldown left no time for any work.
+    #[serde(default)]
+    deferred: bool,
 }
 
 #[cfg(test)]
-fn parse_result(line: &str) -> Result<Option<Option<DateTime<Utc>>>> {
+fn parse_result(line: &str) -> Result<Option<Option<JobOutcome>>> {
     parse_continuation(line, "[catalog:movies] ")
 }
 
 /// Parses `<prefix>result {...}` from a fixed continuing catalog/search CLI (see `CliSpec::continues`).
-pub(super) fn parse_continuation(
-    line: &str,
-    prefix: &str,
-) -> Result<Option<Option<DateTime<Utc>>>> {
+pub(super) fn parse_continuation(line: &str, prefix: &str) -> Result<Option<Option<JobOutcome>>> {
     let Some(raw) = line
         .strip_prefix(prefix)
         .and_then(|rest| rest.strip_prefix("result "))
@@ -95,12 +95,19 @@ pub(super) fn parse_continuation(
         return Ok(None);
     };
     let result: SyncResult = serde_json::from_str(raw)
-        .map_err(|_| anyhow::anyhow!("Movie CLI returned an invalid completion summary"))?;
-    Ok(Some(continuation_at(result, Utc::now())))
+        .map_err(|_| anyhow::anyhow!("Catalog CLI returned an invalid completion summary"))?;
+    let deferred = result.deferred;
+    Ok(Some(continuation_at(result, Utc::now()).map(|run_at| {
+        if deferred {
+            JobOutcome::Deferred { run_at }
+        } else {
+            JobOutcome::CompletedWithContinuation { run_at }
+        }
+    })))
 }
 
 fn continuation_at(result: SyncResult, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
-    if !result.has_more || !result.progress_made {
+    if !result.has_more || !(result.progress_made || result.deferred) {
         return None;
     }
     let earliest = now + chrono::Duration::seconds(30);
@@ -148,6 +155,7 @@ mod tests {
                 has_more: true,
                 progress_made: true,
                 next_run_at: Some(now),
+                deferred: false,
             },
             now,
         )
@@ -159,7 +167,8 @@ mod tests {
                 SyncResult {
                     has_more: true,
                     progress_made: true,
-                    next_run_at: Some(later)
+                    next_run_at: Some(later),
+                    deferred: false
                 },
                 now
             ),

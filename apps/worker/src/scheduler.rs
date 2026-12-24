@@ -10,7 +10,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 
 use crate::cron::Schedule;
 use crate::handler::Registry;
-use crate::jobs::catalog::tv_series::JOB_TYPES as TV_JOB_TYPES;
+use crate::jobs::catalog::tv_series::{HANDOFF_JOB_TYPES, JOB_TYPES as TV_JOB_TYPES};
 use crate::queue;
 
 #[derive(Debug, sqlx::FromRow)]
@@ -79,6 +79,12 @@ pub fn classify_conflict(
     job_type: &str,
     active_holder: Option<&queue::ActiveConcurrencyHolder>,
 ) -> ConflictAction {
+    // The queued successor holds the key between the slices of a chain. Its last
+    // slice may already have passed the work of this occurrence, so keep the
+    // occurrence due: it starts exactly one new chain after this one ends.
+    if HANDOFF_JOB_TYPES.contains(&job_type) {
+        return ConflictAction::DeferOtherActive;
+    }
     match active_holder {
         Some(holder)
             if holder.recurring_job_id.as_deref() == Some(recurring_job_id)
@@ -236,12 +242,25 @@ async fn skip_tv_occurrence(
     let skip = if let Some(holder) = holder {
         classify_conflict(&row.id, &row.job_type, Some(&holder)) == ConflictAction::SkipSameActive
     } else {
+        // One finished slice does not cover a day of hand-off work. Only a
+        // cancellation does: the scheduler must not restart a cancelled chain.
+        let covering: &[&str] = if HANDOFF_JOB_TYPES.contains(&row.job_type.as_str()) {
+            &["cancelled"]
+        } else {
+            &["succeeded", "failed", "cancelled"]
+        };
         let last_finished: Option<DateTime<Utc>> = sqlx::query_scalar(
             "SELECT finished_at FROM jobs WHERE concurrency_key = $1 \
-             AND (type = $2 OR recurring_job_id = $3) AND status IN ('succeeded','failed','cancelled') \
+             AND (type = $2 OR recurring_job_id = $3) AND status = ANY($5) \
              AND finished_at >= $4 ORDER BY finished_at DESC LIMIT 1",
-        ).bind(key).bind(&row.job_type).bind(&row.id).bind(row.next_run_at)
-            .fetch_optional(&mut **tx).await?;
+        )
+        .bind(key)
+        .bind(&row.job_type)
+        .bind(&row.id)
+        .bind(row.next_run_at)
+        .bind(covering)
+        .fetch_optional(&mut **tx)
+        .await?;
         match (row.cron.as_deref(), row.next_run_at, last_finished) {
             (Some(cron), Some(due), Some(finished)) => {
                 finished_run_covers_occurrence(cron, due, finished, Utc::now())
@@ -410,10 +429,20 @@ mod tests {
     }
 
     #[test]
-    fn tv_daily_runs_skip_while_the_same_long_job_is_active() {
+    fn a_hand_off_chain_keeps_its_daily_occurrence_due() {
+        for kind in HANDOFF_JOB_TYPES {
+            let active = holder(kind, Some(kind));
+            assert_eq!(
+                classify_conflict(kind, kind, Some(&active)),
+                ConflictAction::DeferOtherActive
+            );
+        }
+    }
+
+    #[test]
+    fn single_run_tv_jobs_skip_while_the_same_long_job_is_active() {
         for kind in [
-            "catalog.tv-series.sync",
-            "catalog.tv-series.cast.refresh",
+            "catalog.tv-series.popularity.refresh",
             "search.tv-series.sync",
         ] {
             let active = holder(kind, Some(kind));

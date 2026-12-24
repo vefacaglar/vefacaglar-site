@@ -47,8 +47,8 @@ struct CliSpec {
     deadline: Option<Duration>,
     /// Yield without retrying when the movie run reaches its outer safety cap.
     deadline_yields: bool,
-    /// Legacy movie title batches may request a continuation. New jobs keep
-    /// ordinary batches inside the same job ID.
+    /// Movie title batches and TV catalog/cast slices may request a successor.
+    /// New jobs keep ordinary batches inside the same job ID.
     continues: bool,
     checkpoint: Option<CheckpointParser>,
 }
@@ -117,9 +117,9 @@ const TV_CAST: CliSpec = CliSpec {
     label: "TV series main cast",
     phase: "refreshing shared TV cast identities",
     interrupted: "TV cast refresh stopped; completed snapshots remain available and queued titles resume",
-    deadline: None,
+    deadline: Some(Duration::from_secs(210)),
     deadline_yields: false,
-    continues: false,
+    continues: true,
     checkpoint: None,
 };
 const TV_CATALOG: CliSpec = CliSpec {
@@ -127,9 +127,9 @@ const TV_CATALOG: CliSpec = CliSpec {
     label: "TV series catalog",
     phase: "synchronizing TV series",
     interrupted: "TV series import stopped; committed page and hierarchy progress resumes on its next run",
-    deadline: None,
+    deadline: Some(Duration::from_secs(210)),
     deadline_yields: false,
-    continues: false,
+    continues: true,
     checkpoint: None,
 };
 const TV_POPULARITY: CliSpec = CliSpec {
@@ -295,9 +295,7 @@ async fn run_command_with_spec(
                         spec.label
                     ))
                 } else {
-                    Ok(continuation.map_or(JobOutcome::Completed, |run_at| {
-                        JobOutcome::CompletedWithContinuation { run_at }
-                    }))
+                    Ok(continuation.unwrap_or(JobOutcome::Completed))
                 }
             } else {
                 Err(anyhow::anyhow!(
@@ -328,7 +326,7 @@ async fn run_command_with_spec(
                         if spec.continues && level == LogLevel::Info {
                             match movies::parse_continuation(&line, spec.prefix) {
                                 Ok(Some(result)) => {
-                                    if summary_seen { break Err(anyhow::anyhow!("Movie CLI returned more than one completion summary")); }
+                                    if summary_seen { break Err(anyhow::anyhow!("Catalog CLI returned more than one completion summary")); }
                                     summary_seen = true;
                                     continuation = result;
                                 },

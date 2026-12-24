@@ -336,6 +336,15 @@ impl Worker {
                 .await
                 .map(|_| ())
             }
+            Some(Ok(JobOutcome::Deferred { run_at })) => queue::mark_deferred(
+                pool,
+                job_id,
+                worker_id,
+                "waiting for a provider cooldown; no work was done",
+                run_at,
+            )
+            .await
+            .map(|_| ()),
             Some(Ok(JobOutcome::Interrupted)) if ctx.is_cancel_requested() => {
                 queue::mark_cancelled(
                     pool,

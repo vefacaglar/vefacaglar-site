@@ -52,12 +52,12 @@ export const JOB_TYPES = {
     concurrencyKey: () => SEARCH_INDEX_CONCURRENCY_KEY,
   }),
   "catalog.tv-series.cast.refresh": defineJobType({
-    description: "Refresh one finite daily cohort of TVmaze main cast and verified shared actor identities under one job, with bounded provider I/O and durable resume.",
+    description: "Refresh one bounded slice of due TVmaze cast, crew and verified shared person identities, then hand the remaining queue to a successor job.",
     payloadSchema: EmptyPayloadSchema,
     concurrencyKey: () => "catalog.tv-series.cast",
   }),
   "catalog.tv-series.sync": defineJobType({
-    description: "Synchronize one finite daily TVmaze catalog and due season/episode cohort under one durable job. Ratings are provided by TVmaze.",
+    description: "Synchronize one bounded slice of the TVmaze catalog and due seasons/episodes, then hand the remaining queue to a successor job. Ratings are provided by TVmaze.",
     payloadSchema: EmptyPayloadSchema,
     concurrencyKey: () => "catalog.tv-series",
   }),

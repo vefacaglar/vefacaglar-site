@@ -319,21 +319,22 @@ pub async fn mark_succeeded(
     Ok(true)
 }
 
-/// Existing movie title/search batches retain their legacy continuation protocol.
-/// TV and newly designed jobs are excluded from this allowlist.
-/// The held row is terminal and its successor exists in the same commit;
-/// retrying finalization cannot enqueue a second one.
 #[derive(sqlx::FromRow)]
 struct ContinuationRow {
     job_type: String,
     payload: Value,
     concurrency_key: Option<String>,
     recurring_job_id: Option<String>,
+    attempts: i32,
     max_attempts: i32,
     created_by: Option<Uuid>,
     cancel_requested: bool,
 }
 
+/// Allowlist: movie title/search batches and TV catalog/cast slices. Newly
+/// designed jobs stay excluded.
+/// The held row is terminal and its successor exists in the same commit;
+/// retrying finalization cannot enqueue a second one.
 pub async fn mark_succeeded_with_continuation(
     pool: &PgPool,
     job_id: Uuid,
@@ -341,14 +342,37 @@ pub async fn mark_succeeded_with_continuation(
     log: &str,
     run_at: chrono::DateTime<chrono::Utc>,
 ) -> sqlx::Result<bool> {
+    finish_with_successor(pool, job_id, worker_id, log, run_at, false).await
+}
+
+/// Same hand-off for a batch that did no work: its successor starts with the
+/// failed attempts of this job instead of a fresh retry budget.
+pub async fn mark_deferred(
+    pool: &PgPool,
+    job_id: Uuid,
+    worker_id: &str,
+    log: &str,
+    run_at: chrono::DateTime<chrono::Utc>,
+) -> sqlx::Result<bool> {
+    finish_with_successor(pool, job_id, worker_id, log, run_at, true).await
+}
+
+async fn finish_with_successor(
+    pool: &PgPool,
+    job_id: Uuid,
+    worker_id: &str,
+    log: &str,
+    run_at: chrono::DateTime<chrono::Utc>,
+    keep_failed_attempts: bool,
+) -> sqlx::Result<bool> {
     let mut tx = pool.begin().await?;
     // Read cancellation in the UPDATE itself, rather than relying on the worker's
     // last heartbeat: a cancel request may race the subprocess exit.
     let row: Option<ContinuationRow> = sqlx::query_as(&format!(
         "UPDATE jobs SET status = CASE WHEN cancel_requested THEN 'cancelled' ELSE 'succeeded' END, \
          finished_at = now(), checkpoint = NULL, error = NULL, updated_at = now() \
-         WHERE {HELD_BY_ME} AND ((type = 'catalog.movies.english_titles' AND concurrency_key = 'catalog.movies.english_titles') OR (type = 'search.movies.sync' AND concurrency_key IN ('search.index', 'search.movies.index'))) \
-         RETURNING type AS job_type, payload, concurrency_key, recurring_job_id, max_attempts, created_by, cancel_requested"
+         WHERE {HELD_BY_ME} AND ((type = 'catalog.movies.english_titles' AND concurrency_key = 'catalog.movies.english_titles') OR (type = 'search.movies.sync' AND concurrency_key IN ('search.index', 'search.movies.index')) OR (type = 'catalog.tv-series.cast.refresh' AND concurrency_key = 'catalog.tv-series.cast') OR (type = 'catalog.tv-series.sync' AND concurrency_key = 'catalog.tv-series')) \
+         RETURNING type AS job_type, payload, concurrency_key, recurring_job_id, attempts, max_attempts, created_by, cancel_requested"
     ))
     .bind(job_id).bind(worker_id).fetch_optional(&mut *tx).await?;
     let Some(ContinuationRow {
@@ -356,6 +380,7 @@ pub async fn mark_succeeded_with_continuation(
         payload,
         concurrency_key: key,
         recurring_job_id: recurring_id,
+        attempts,
         max_attempts,
         created_by,
         cancel_requested: cancelled,
@@ -394,8 +419,14 @@ pub async fn mark_succeeded_with_continuation(
         )
         .await?
     {
-        sqlx::query("UPDATE jobs SET run_at = GREATEST($2, now() + interval '30 seconds'), max_attempts = $3, created_by = $4 WHERE id = $1")
-                .bind(next_id).bind(run_at).bind(max_attempts).bind(created_by).execute(&mut *tx).await?;
+        // The current attempt did not fail, so only the earlier ones carry over.
+        let failed_attempts = if keep_failed_attempts {
+            (attempts - 1).max(0)
+        } else {
+            0
+        };
+        sqlx::query("UPDATE jobs SET run_at = GREATEST($2, now() + interval '30 seconds'), max_attempts = $3, created_by = $4, attempts = $5 WHERE id = $1")
+                .bind(next_id).bind(run_at).bind(max_attempts).bind(created_by).bind(failed_attempts).execute(&mut *tx).await?;
         insert_log_tx(
             &mut tx,
             job_id,

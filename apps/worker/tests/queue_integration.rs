@@ -777,14 +777,12 @@ async fn recurring_conflict_defers_for_different_job_and_skips_for_same_job() {
 }
 
 #[tokio::test]
-async fn tv_runs_keep_the_same_id_through_resume_and_never_continue() {
+async fn single_run_tv_jobs_keep_the_same_id_through_resume_and_never_continue() {
     let _fixture = QUEUE_FIXTURE.lock().await;
     let Some(pool) = pool().await else {
         return;
     };
     for (kind, key) in [
-        ("catalog.tv-series.sync", "catalog.tv-series"),
-        ("catalog.tv-series.cast.refresh", "catalog.tv-series.cast"),
         (
             "catalog.tv-series.popularity.refresh",
             "catalog.tv-series.popularity",
@@ -917,12 +915,245 @@ async fn tv_runs_keep_the_same_id_through_resume_and_never_continue() {
 }
 
 #[tokio::test]
-async fn tv_scheduler_skips_active_retries_and_completed_drain_occurrences() {
+async fn tv_slices_hand_off_atomically_and_deferrals_keep_the_retry_budget() {
     let _fixture = QUEUE_FIXTURE.lock().await;
     let Some(pool) = pool().await else {
         return;
     };
-    const KIND: &str = "catalog.tv-series.sync";
+    for (kind, key) in [
+        ("catalog.tv-series.sync", "catalog.tv-series"),
+        ("catalog.tv-series.cast.refresh", "catalog.tv-series.cast"),
+    ] {
+        let registered = format!("test.tv.handoff.{}", Uuid::new_v4());
+        let worker = format!("test-tv-worker-{}", Uuid::new_v4());
+        sqlx::query("INSERT INTO recurring_jobs(id,type,cron) VALUES($1,$2,NULL)")
+            .bind(&registered)
+            .bind(kind)
+            .execute(&pool)
+            .await
+            .unwrap();
+        // A retry admitted by the previous worker generation looks the same: an
+        // empty payload with some attempts already used.
+        let original: Uuid = sqlx::query_scalar("INSERT INTO jobs(type,status,payload,concurrency_key,recurring_job_id,locked_by,heartbeat_at,locked_at,started_at,attempts) VALUES($1,'running','{}',$2,$3,$4,now(),now(),now(),3) RETURNING id")
+            .bind(kind).bind(key).bind(&registered).bind(&worker).fetch_one(&pool).await.unwrap();
+        let at = Utc::now() + chrono::Duration::minutes(2);
+        assert!(
+            !queue::mark_succeeded_with_continuation(&pool, original, "wrong-owner", "slice", at)
+                .await
+                .unwrap()
+        );
+        assert!(
+            queue::mark_succeeded_with_continuation(&pool, original, &worker, "slice", at)
+                .await
+                .unwrap(),
+            "{kind} must finalize instead of silently expiring its lease"
+        );
+        assert!(
+            !queue::mark_succeeded_with_continuation(&pool, original, &worker, "duplicate", at)
+                .await
+                .unwrap()
+        );
+        assert_eq!(job_status(&pool, original).await, "succeeded");
+        let successors = queued_successors(&pool, &registered).await;
+        assert_eq!(successors.len(), 1);
+        let (next, attempts, run_at) = successors[0];
+        assert_eq!(attempts, 0, "a slice with progress renews the retry budget");
+        assert!((run_at - at).num_milliseconds().abs() < 2);
+        let mut tx = pool.begin().await.unwrap();
+        assert!(
+            queue::enqueue_in_tx(&mut tx, kind, &json!({}), Some(key), Some(&registered))
+                .await
+                .unwrap()
+                .is_none(),
+            "a queued successor must keep a second chain from starting"
+        );
+        tx.rollback().await.unwrap();
+
+        // A failing successor insert rolls the terminal status back.
+        hold(&pool, next, &worker, 1).await;
+        let constraint = format!("test_tv_no_successor_{}", Uuid::new_v4().simple());
+        sqlx::query(&format!("ALTER TABLE jobs ADD CONSTRAINT {constraint} CHECK(status<>'queued' OR recurring_job_id IS DISTINCT FROM '{registered}') NOT VALID")).execute(&pool).await.unwrap();
+        let rejected =
+            queue::mark_succeeded_with_continuation(&pool, next, &worker, "must roll back", at)
+                .await;
+        sqlx::query(&format!("ALTER TABLE jobs DROP CONSTRAINT {constraint}"))
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(rejected.is_err());
+        assert_eq!(job_status(&pool, next).await, "running");
+
+        // A provider that refuses every slice still exhausts the attempts of the chain.
+        let mut current = next;
+        for used in [1, 2] {
+            hold(&pool, current, &worker, used).await;
+            let failed = queue::mark_failed(
+                &pool,
+                current,
+                &worker,
+                "provider refused",
+                Duration::ZERO,
+                false,
+            )
+            .await
+            .unwrap();
+            assert_eq!(failed, FailureResult::Retrying);
+            hold(&pool, current, &worker, used + 1).await;
+            assert!(
+                queue::mark_deferred(&pool, current, &worker, "waiting", at)
+                    .await
+                    .unwrap()
+            );
+            assert_eq!(job_status(&pool, current).await, "succeeded");
+            let successors = queued_successors(&pool, &registered).await;
+            assert_eq!(successors.len(), 1);
+            assert_eq!(successors[0].1, used, "failed attempts carry over");
+            current = successors[0].0;
+        }
+        hold(&pool, current, &worker, 3).await;
+        assert_eq!(
+            queue::mark_failed(
+                &pool,
+                current,
+                &worker,
+                "provider refused",
+                Duration::ZERO,
+                false
+            )
+            .await
+            .unwrap(),
+            FailureResult::Failed
+        );
+
+        // A cancel that races the child exit wins and ends the chain.
+        for deferred in [false, true] {
+            let cancelled: Uuid = sqlx::query_scalar("INSERT INTO jobs(type,status,concurrency_key,recurring_job_id,locked_by,heartbeat_at,attempts,cancel_requested) VALUES($1,'running',$2,$3,$4,now(),1,true) RETURNING id")
+                .bind(kind).bind(key).bind(&registered).bind(&worker).fetch_one(&pool).await.unwrap();
+            let done = if deferred {
+                queue::mark_deferred(&pool, cancelled, &worker, "late cancel", at).await
+            } else {
+                queue::mark_succeeded_with_continuation(
+                    &pool,
+                    cancelled,
+                    &worker,
+                    "late cancel",
+                    at,
+                )
+                .await
+            };
+            assert!(done.unwrap());
+            assert_eq!(job_status(&pool, cancelled).await, "cancelled");
+            assert!(queued_successors(&pool, &registered).await.is_empty());
+        }
+        sqlx::query("DELETE FROM jobs WHERE recurring_job_id=$1")
+            .bind(&registered)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM recurring_jobs WHERE id=$1")
+            .bind(&registered)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+}
+
+async fn job_status(pool: &PgPool, id: Uuid) -> String {
+    sqlx::query_scalar("SELECT status FROM jobs WHERE id=$1")
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+async fn queued_successors(pool: &PgPool, registered: &str) -> Vec<(Uuid, i32, DateTime<Utc>)> {
+    sqlx::query_as(
+        "SELECT id,attempts,run_at FROM jobs WHERE recurring_job_id=$1 AND status='queued'",
+    )
+    .bind(registered)
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// Puts a job into the state right after a claim, without waiting for its run_at.
+async fn hold(pool: &PgPool, id: Uuid, worker: &str, attempts: i32) {
+    sqlx::query("UPDATE jobs SET status='running',locked_by=$2,heartbeat_at=now(),locked_at=now(),started_at=now(),attempts=$3 WHERE id=$1")
+        .bind(id).bind(worker).bind(attempts).execute(pool).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_daily_tick_during_a_tv_chain_starts_one_chain_after_it_ends() {
+    let _fixture = QUEUE_FIXTURE.lock().await;
+    let Some(pool) = pool().await else {
+        return;
+    };
+    const KIND: &str = "catalog.tv-series.cast.refresh";
+    let suffix = Uuid::new_v4();
+    let registered = format!("test.tv.chain.{suffix}");
+    let key = format!("test.tv.chain.key.{suffix}");
+    let mut registry = Registry::new();
+    registry.register(SharedKeyTestHandler {
+        job_type: KIND,
+        concurrency_key: key.clone(),
+    });
+    sqlx::query("INSERT INTO recurring_jobs(id,type,cron,enabled,next_run_at) VALUES($1,$2,'0 3 * * *',true,now()-interval '1 minute')")
+        .bind(&registered).bind(KIND).execute(&pool).await.unwrap();
+    let slice: Uuid = sqlx::query_scalar("INSERT INTO jobs(type,status,concurrency_key,recurring_job_id,run_at) VALUES($1,'queued',$2,$3,now()+interval '5 minutes') RETURNING id")
+        .bind(KIND).bind(&key).bind(&registered).fetch_one(&pool).await.unwrap();
+    let state = async || -> (bool, i64) {
+        sqlx::query_as("SELECT next_run_at<=now(),(SELECT count(*) FROM jobs WHERE recurring_job_id=$1) FROM recurring_jobs WHERE id=$1")
+            .bind(&registered).fetch_one(&pool).await.unwrap()
+    };
+    scheduler::tick(&pool, &registry).await.unwrap();
+    assert_eq!(
+        state().await,
+        (true, 1),
+        "the occurrence waits for the chain"
+    );
+    // The last slice finishes after the occurrence was due and has no successor.
+    sqlx::query("UPDATE jobs SET status='succeeded',finished_at=now() WHERE id=$1")
+        .bind(slice)
+        .execute(&pool)
+        .await
+        .unwrap();
+    scheduler::tick(&pool, &registry).await.unwrap();
+    assert_eq!(state().await, (false, 2), "the occurrence is not lost");
+    scheduler::tick(&pool, &registry).await.unwrap();
+    assert_eq!(state().await, (false, 2), "and it runs only once");
+    // Cancelling a chain also settles the occurrence that waited for it.
+    sqlx::query("UPDATE recurring_jobs SET next_run_at=now()-interval '1 minute' WHERE id=$1")
+        .bind(&registered)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE jobs SET status='cancelled',finished_at=now() WHERE recurring_job_id=$1 AND status='queued'")
+        .bind(&registered).execute(&pool).await.unwrap();
+    scheduler::tick(&pool, &registry).await.unwrap();
+    assert_eq!(
+        state().await,
+        (false, 2),
+        "a cancelled chain does not restart"
+    );
+    sqlx::query("DELETE FROM jobs WHERE recurring_job_id=$1")
+        .bind(&registered)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM recurring_jobs WHERE id=$1")
+        .bind(&registered)
+        .execute(&pool)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn single_run_tv_scheduler_skips_active_retries_and_completed_drain_occurrences() {
+    let _fixture = QUEUE_FIXTURE.lock().await;
+    let Some(pool) = pool().await else {
+        return;
+    };
+    const KIND: &str = "search.tv-series.sync";
     let suffix = Uuid::new_v4();
     let registered = format!("test.tv.daily.{suffix}");
     let key = format!("test.tv.daily.key.{suffix}");

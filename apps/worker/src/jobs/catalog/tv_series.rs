@@ -12,6 +12,10 @@ pub const JOB_TYPES: [&str; 4] = [
     "catalog.tv-series.popularity.refresh",
     "search.tv-series.sync",
 ];
+/// These two run one bounded slice per job and hand the rest to a successor.
+/// Popularity and search finish their whole run under one job ID.
+pub const HANDOFF_JOB_TYPES: [&str; 2] =
+    ["catalog.tv-series.sync", "catalog.tv-series.cast.refresh"];
 pub struct TvCatalogHandler;
 pub struct TvCastHandler;
 pub struct TvPopularityHandler;
@@ -128,7 +132,7 @@ mod tests {
     use super::*;
     use serde_json::json;
     #[test]
-    fn isolated_locks_empty_payload_and_single_run_policies() {
+    fn isolated_locks_empty_payload_and_run_policies() {
         assert_eq!(TvCatalogHandler.job_type(), "catalog.tv-series.sync");
         assert_eq!(TvCastHandler.job_type(), "catalog.tv-series.cast.refresh");
         assert_eq!(
@@ -147,15 +151,15 @@ mod tests {
             assert!(validate_payload(&payload).is_err());
         }
         assert!(validate_payload(&json!({})).is_ok());
-        for spec in [
-            &super::super::TV_CATALOG,
-            &super::super::TV_CAST,
-            &super::super::TV_POPULARITY,
-            &super::super::TV_SEARCH,
-        ] {
+        for spec in [&super::super::TV_CATALOG, &super::super::TV_CAST] {
+            assert_eq!(spec.deadline, Some(std::time::Duration::from_secs(210)));
+            assert!(!spec.deadline_yields, "an overrun must fail visibly");
+            assert!(spec.continues);
+        }
+        for spec in [&super::super::TV_POPULARITY, &super::super::TV_SEARCH] {
             assert!(
                 spec.deadline.is_none(),
-                "TV jobs can run across hours or days"
+                "single-run TV jobs can take hours or days"
             );
             assert!(!spec.deadline_yields);
             assert!(!spec.continues, "TV output cannot create another job ID");

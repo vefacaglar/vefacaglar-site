@@ -1,4 +1,4 @@
-/** Finite one-ID daily campaigns against disposable PostgreSQL and Meilisearch. */
+/** Catalog/cast hand-off slices and the one-ID search campaign against disposable PostgreSQL and Meilisearch. */
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -26,52 +26,72 @@ async function main() {
   const client=postgres(url,{max:5}),db=drizzle(client,{schema}),provider=new DbProvider(db);
   try {
     assert.equal((await db.execute(sql`select count(*)::int n from tv_job_campaigns`))[0].n,0,"Use a fresh migrated daily-test DB");
-    // Other integration fixtures can exist, but do not enter these closed cohorts.
+    // Other integration fixtures can exist, but must not be due in these queues.
     await db.execute(sql`delete from tv_refresh_queue;delete from tv_cast_queue;update tv_source_state set next_page=0,index_complete=false,index_started_at=clock_timestamp(),updates_checked_at=null,cooldown_until=null where id='tvmaze'`);
     const source=new DrizzleTvSourceRepository(provider),castRepo=new DrizzleTvCastRepository(provider),campaigns=new TvCampaignRepository(provider);
     const show=(id:number)=>parseTvShow({id,name:`Daily fixture ${id}`,genres:[],url:`https://www.tvmaze.com/shows/${id}/fixture`,updated:1700000000});
     const hierarchy=(id:number)=>parseTvHierarchy(show(id),[],[]);
-    let updates=0,pages=0,hydrated=0,failCatalog=true,lateCatalog=false,lateCatalogId=0,castCalls=0,failCast=true,lateCast=false,invalidCastOnce=false,loseOwnerOnCast=false;
+    let updates=0,pages=0,hydrated=0,skippedCatalogId=0,lateCatalogId=0,lateHydrations=0,refuseCatalog=false,castCalls=0,skippedCastId=0,invalidCast=false;
     const mockClient={
-      updates:async()=>{updates++;return Array.from({length:126},(_,i)=>({id:i+1,updatedAt:new Date()})).concat([{id:10251,updatedAt:new Date()}]);},
-      page:async(page:number)=>{pages++;assert.ok(page<=41);return[show(page*250+1)];},
+      cooldown:async()=>{},
+      updates:async()=>{updates++;return Array.from({length:126},(_,i)=>({id:i+1,updatedAt:new Date()}));},
+      page:async(page:number)=>{if(page>41)return null;pages++;return[show(page*250+1)];},
       hierarchy:async(id:number)=>{
-        if(failCatalog&&hydrated===70){failCatalog=false;throw new TvmazeError("tvmaze_http_503",503,new Date(0));}
+        if(refuseCatalog)throw new TvmazeError("tvmaze_cooldown_active",null,new Date(Date.now()+600_000));
+        if(!skippedCatalogId&&hydrated===10)skippedCatalogId=id;
+        if(id===skippedCatalogId)throw new TvmazeError("tvmaze_http_500",500);
         hydrated++;
-        if(!lateCatalog){lateCatalog=true;lateCatalogId=id;await source.updates([{id:2000000,updatedAt:new Date()},{id,updatedAt:new Date()}],new Date(0));}
+        if(!lateCatalogId){lateCatalogId=id;await db.execute(sql`update tv_refresh_queue set requested_at=requested_at+interval '1 microsecond' where series_id=${id}`);}
+        if(id===lateCatalogId)lateHydrations++;
         return {show:show(id),seasons:await db.select().from(tvSeasons).where(eq(tvSeasons.seriesId,id)),episodes:await db.select().from(tvEpisodes).where(eq(tvEpisodes.seriesId,id))};
       },
       cast:async(id:number)=>{
-        if(invalidCastOnce){invalidCastOnce=false;throw new Error("fixture_cast_invalid");}
-        if(loseOwnerOnCast){loseOwnerOnCast=false;await db.execute(sql`update jobs set locked_by='replacement-owner' where id=${process.env.VEFA_JOB_ID!}::uuid`);}
-        if(failCast&&castCalls===330){failCast=false;throw new TvmazeError("tvmaze_http_503",503,new Date(0));}
-        castCalls++;
-        if(!lateCast){lateCast=true;await db.execute(sql`insert into tv_series(id,name,source_url)values(4000000,'Later cast title','https://www.tvmaze.com/shows/4000000/later')on conflict do nothing`);await db.execute(sql`insert into tv_cast_queue(series_id)values(4000000)`);await db.execute(sql`update tv_cast_queue set requested_at=requested_at+interval '1 microsecond' where series_id=${id}`);}
-        return[];
+        if(invalidCast)throw new Error("fixture_cast_invalid");
+        if(!skippedCastId&&castCalls===10)skippedCastId=id;
+        if(id===skippedCastId)throw new TvmazeError("tvmaze_http_500",500);
+        castCalls++;return[];
       },
       crew:async()=>[],
     } as unknown as TvmazeClient;
     const identities={identities:async()=>Array.from({length:1002},(_,i)=>({externalId:i+1,qid:`Q${i+1}`})),castBirthdates:async()=>[]} as unknown as TvPersonIdentityClient;
     const catalog=new SyncTvSeriesHandler(mockClient,source),cast=new RefreshTvCastHandler(mockClient,identities,castRepo),indexRepo=new DrizzleTvIndexRepository(provider),indexClient=new TvIndexClient();
-    const search=new SyncTvIndexHandler(indexClient,indexRepo),service=new TvDailyJobService(campaigns,catalog,cast,search);
+    const search=new SyncTvIndexHandler(indexClient,indexRepo),service=new TvDailyJobService(campaigns,search);
     const createJob=async(type:string)=>{const id=randomUUID(),owner=`daily-${id}`;await db.execute(sql`insert into jobs(id,type,status,locked_by,heartbeat_at,attempts)values(${id}::uuid,${type},'running',${owner},now(),1)`);process.env.VEFA_JOB_ID=id;process.env.VEFA_JOB_WORKER_ID=owner;return{id,owner};};
     const resume=async(job:{id:string;owner:string})=>{job.owner+='-resumed';await db.execute(sql`update jobs set locked_by=${job.owner},heartbeat_at=now()where id=${job.id}::uuid`);process.env.VEFA_JOB_ID=job.id;process.env.VEFA_JOB_WORKER_ID=job.owner;};
-    const catalogJob=await createJob("catalog.tv-series.sync"),messages:string[]=[];
-    await assert.rejects(()=>service.run("catalog.tv-series.sync",message=>messages.push(message)),/tvmaze_http_503/);
-    assert.equal(pages,42);assert.equal(updates,1);assert.equal(hydrated,70);
-    await resume(catalogJob);
-    const catalogResult=await service.run("catalog.tv-series.sync",message=>messages.push(message));
-    assert.ok(catalogResult.processed>160);assert.equal(updates,1,"retry must not rediscover updates");assert.equal(pages,42,"retry must not restart source discovery");
-    assert.ok((await db.execute(sql`select series_id from tv_refresh_queue where series_id=2000000`)).length);
-    assert.ok((await db.execute(sql`select series_id from tv_refresh_queue where series_id=${lateCatalogId}`)).length,"newer request survives old cohort ACK");
-    const catalogRow=(await db.execute(sql`select stage from tv_job_campaigns where job_id=${catalogJob.id}::uuid`))[0];assert.equal(catalogRow.stage,"complete");
-    const castJob=await createJob("catalog.tv-series.cast.refresh");
-    await assert.rejects(()=>service.run("catalog.tv-series.cast.refresh",message=>messages.push(message)),/tvmaze_http_503/);
-    await resume(castJob);
-    const castResult=await service.run("catalog.tv-series.cast.refresh",message=>messages.push(message));
-    assert.ok(castResult.processed>160);assert.equal((await db.execute(sql`select cast_complete from tv_series where id=4000000`))[0].cast_complete,false,"new title is deferred beyond closed cast cohort");
-    assert.ok(Number((await db.execute(sql`select count(*)::int n from tv_series where cast_complete and crew_complete`))[0].n)>160,"captured cast and crew snapshots are published");
-    assert.ok((await db.execute(sql`select series_id from tv_cast_queue where series_id=4000000`)).length);
+    const messages:string[]=[],log=(message:string)=>{messages.push(message);};
+    /** Follows the hand-off like the worker does, without its pause between jobs. */
+    const chain=async<T extends{hasMore:boolean;progressMade:boolean}>(slice:()=>Promise<T>)=>{
+      const slices:T[]=[];
+      do{slices.push(await slice());assert.ok(slices.length<50,"a chain must end");}while(slices.at(-1)!.hasMore&&slices.at(-1)!.progressMade);
+      return slices;
+    };
+    // A retry admitted by the previous release can still own a half-finished campaign. Slices ignore it.
+    const legacyJob=await createJob("catalog.tv-series.sync");
+    await db.execute(sql`insert into tv_job_campaigns(job_id,type,stage,failed)values(${legacyJob.id}::uuid,'catalog.tv-series.sync','failed',1)`);
+    await db.execute(sql`insert into tv_job_campaign_items(job_id,series_id,failed)values(${legacyJob.id}::uuid,1,true)`);
+    const catalogSlices=await chain(()=>catalog.handle(log));
+    assert.ok(catalogSlices.length>1,"the queue must need more than one slice");
+    assert.equal(updates,1,"later slices must not repeat the daily updates check");
+    assert.equal(pages,42,"later slices continue at the page cursor");
+    assert.equal(catalogSlices.reduce((sum,slice)=>sum+slice.failed,0),1);
+    assert.ok(hydrated>160);
+    assert.equal(lateHydrations,2,"a request that arrives during a fetch survives its ACK");
+    // Only the broken show remains, due on the next day.
+    const queued=await db.execute(sql`select series_id,error_code,due_at>now() later from tv_refresh_queue order by series_id`);
+    assert.deepEqual(queued.map(row=>[Number(row.series_id),row.error_code,row.later]),[[skippedCatalogId,"tvmaze_http_500",true]]);
+    // A long cooldown defers the chain without touching the show.
+    await source.updates([{id:1,updatedAt:new Date()}],new Date());refuseCatalog=true;
+    const deferred=await catalog.handle(log);refuseCatalog=false;
+    assert.equal(deferred.deferred,true);assert.ok(Date.parse(deferred.nextRunAt!)>Date.now()+500_000);
+    assert.equal((await db.execute(sql`select failure_count from tv_refresh_queue where series_id=1`))[0].failure_count,0);
+    const castSlices=await chain(()=>cast.handle(log)),castProcessed=castSlices.reduce((sum,slice)=>sum+slice.shows,0);
+    assert.ok(castProcessed>160&&castSlices.length>1);
+    assert.equal(castSlices.reduce((sum,slice)=>sum+slice.failed,0),1);
+    assert.ok(Number((await db.execute(sql`select count(*)::int n from tv_series where cast_complete and crew_complete`))[0].n)>160,"cast and crew snapshots are published");
+    assert.equal((await db.execute(sql`select cast_complete from tv_series where id=${skippedCastId}`))[0].cast_complete,false);
+    // A systematic bug fails the slice instead of ending a green chain.
+    await db.execute(sql`insert into tv_cast_queue(series_id)select id from tv_series where not is_deleted order by id limit 20 on conflict(series_id)do update set due_at=now()`);invalidCast=true;
+    await assert.rejects(()=>cast.handle(log),/tv_slice_only_failed_shows/);invalidCast=false;
     assert.ok(messages.length<500,"progress must stay aggregated");
     // Cross former 40x1000 index cap and change dirty state continuously while
     // replaying the fixed captured revisions. Later changes stay pending.
@@ -101,27 +121,13 @@ async function main() {
     assert.equal(after.rankingReady,false,"newer pending canonical writes must not be labeled current");
     assert.ok((await db.execute(sql`select series_id from tv_search_dirty where series_id=20000000`)).length);
     assert.ok((await db.execute(sql`select series_id from tv_search_dirty where series_id=9000000`)).length,"newly arriving records during scan stay outside its initial member snapshot");
-    assert.equal((await db.execute(sql`select count(*)::int n from jobs where id in(${catalogJob.id}::uuid,${castJob.id}::uuid,${searchJob.id}::uuid)`))[0].n,3);
+    assert.equal((await db.execute(sql`select count(*)::int n from jobs where id=${searchJob.id}::uuid`))[0].n,1);
     const stats=await fetch(meili.replace(/\/$/,"")+"/indexes/tv_series_en/stats",{headers:{Authorization:`Bearer ${key}`}}).then(response=>response.json())as any;
     assert.ok(stats.numberOfDocuments>41000);
     // A changed worker owner cannot mutate or complete the previous campaign.
     process.env.VEFA_JOB_ID=searchJob.id;process.env.VEFA_JOB_WORKER_ID="old-owner";
     await assert.rejects(()=>service.run("search.tv-series.sync"),/tv_job_lease_or_cancellation_changed/);
-    // Failed source members remain repairable under the same ID, without
-    // reopening the successful cohort or rediscovering new work.
-    const failedJob=await createJob("catalog.tv-series.cast.refresh");invalidCastOnce=true;
-    await assert.rejects(()=>service.run("catalog.tv-series.cast.refresh"),/tv_daily_cohort_contains_failed_items/);
-    assert.equal((await db.execute(sql`select stage from tv_job_campaigns where job_id=${failedJob.id}::uuid`))[0].stage,"failed");
-    assert.ok((await db.execute(sql`select series_id from tv_job_campaign_items where job_id=${failedJob.id}::uuid and failed`)).length);
-    await resume(failedJob);await service.run("catalog.tv-series.cast.refresh");
-    assert.equal((await db.execute(sql`select stage from tv_job_campaigns where job_id=${failedJob.id}::uuid`))[0].stage,"complete");
-    await db.execute(sql`insert into tv_series(id,name,source_url)values(5000000,'Lease fixture','https://www.tvmaze.com/shows/5000000/lease')`);
-    await db.execute(sql`insert into tv_cast_queue(series_id)values(5000000)`);
-    const fenced=await createJob("catalog.tv-series.cast.refresh");loseOwnerOnCast=true;
-    await assert.rejects(()=>service.run("catalog.tv-series.cast.refresh"),/tv_job_lease_or_cancellation_changed/);
-    assert.equal((await db.execute(sql`select cast_complete from tv_series where id=5000000`))[0].cast_complete,false,"lost worker must roll back canonical cast writes");
-    assert.equal((await db.execute(sql`select processed from tv_job_campaigns where job_id=${fenced.id}::uuid`))[0].processed,0);
-    console.log(JSON.stringify({catalogPages:pages,catalogProcessed:catalogResult.processed,castProcessed:castResult.processed,indexDocuments:stats.numberOfDocuments,sameJobRestart:true,finiteNewWork:true,leaseFence:true,failedMemberRepair:true,progressLines:messages.length}));
+    console.log(JSON.stringify({catalogPages:pages,catalogHydrated:hydrated,catalogSlices:catalogSlices.length,castProcessed,castSlices:castSlices.length,indexDocuments:stats.numberOfDocuments,searchSameJobRestart:true,leaseFence:true,progressLines:messages.length}));
   }finally{await client.end({timeout:3});}
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});
